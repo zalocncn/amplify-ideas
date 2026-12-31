@@ -23,7 +23,7 @@ const WORDS: Record<Problem, string> = {
   nothing_to_unfold: 'No square is finished yet, so there is nothing to unfold.',
   not_finished: 'Some squares are not finished yet.',
   not_yours_to_change: 'Only the person who started the quilt can do that.',
-  not_found: 'There is no quilt here. The link may be incomplete, or the quilt was deleted.',
+  not_found: 'There is no quilt here. The link may be incomplete, or the quilt was deleted. If you had joined it, open your invitation link again.',
   unknown: 'That did not work. Try again in a moment.',
 }
 

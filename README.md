@@ -78,7 +78,7 @@ The browser test uses a Chromium installed by Playwright, or the one in the `CHR
 ## Known limits
 
 - One quilt has 4 to 16 squares.
-- A quilt holds 40 people. When it is full, the next person takes the place of whoever has waited longest without a square. That person can open the invitation again. Nobody who holds a square is moved, and neither is the organizer.
+- A quilt holds 40 people. When it is full, the next person takes the place of whoever has waited longest without a square. Until the unfolding, that person can open the invitation again. After it, nobody can join, so they need the recipient's link to see the quilt. Nobody who holds a square is moved, and neither is the organizer.
 - "Erase my drawings and quilts" removes everything a person made. The sign-in record itself has to be removed by whoever runs the app (docs/DEPLOY_STEPS.md, part E).
 - `npm audit` reports a problem in the phone sign-in of a library that the Amplify client brings along. This app does not use phone sign-in.
 

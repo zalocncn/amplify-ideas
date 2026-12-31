@@ -48,8 +48,9 @@ const ALL = garden.squares.map((_, idx) => idx)
 
 /**
  * For somebody who looks at the app alone: `copies` quilts with five squares
- * finished and a free square beside each, so that one visitor cannot use them
- * all up, and one unfolded quilt with its link.
+ * finished and a free square beside each, and one unfolded quilt with its link.
+ * Several copies make it less likely that no square is free. One visitor can
+ * still fill them all, and then they stay full until `freeUp` runs again.
  */
 export async function makeDemo(join: Join, copies = 3): Promise<Demo> {
   const people = await everybody(join)
