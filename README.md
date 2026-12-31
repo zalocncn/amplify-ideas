@@ -69,6 +69,7 @@ Neither gets past the strips. The middle of a square is not readable before the 
 ```sh
 npm test                 # drawing model, seams, and the rules against the stand-in
 npm run test:backend     # the same rules and direct attacks against `local run`
+npm run test:live -- --backend http://localhost:3001 --key hpk_v1.local   # who can read what, on a running site
 npm run test:browser     # the whole path in a browser, against the stand-in
 npm run test:browser -- --url http://localhost:5173   # the same against `local run`
 ```

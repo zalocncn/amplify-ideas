@@ -15,6 +15,7 @@
     "test": "vitest run --project unit",
     "test:backend": "vitest run --project backend",
     "test:browser": "node tests/browser/run.mjs",
+    "test:live": "node tests/live/rules.mjs",
     "demo": "node demo/run.mjs"
   },
   "dependencies": {

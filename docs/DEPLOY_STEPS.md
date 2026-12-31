@@ -28,7 +28,7 @@ aws amplifygen3 app get --app slipstitch-quilt
 4. Test the preview address:
    `npm run test:browser -- --url <Visit address>`. All nine checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
 5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own backend and its own empty database, so nothing done there wakes the preview.
-6. Open the production address in a private window and make one quilt with two accounts.
+6. Open the production address in a private window and make one quilt with two accounts. Then check the access rules there, with the address and key of step 7: `npm run test:live -- --backend <backend address> --key <publishable key>`. It ends with `15 rule checks passed`. It leaves four empty sign-ins behind.
 7. Fill it with the made-up demo quilts. `aws amplifygen3 backend info --env production` prints the backend address and the publishable key, both public values:
    `npm run demo -- --backend <backend address> --key <publishable key> --site <Visit address>`
    It prints three invitation links (five finished squares each, with free ones beside them) and the link of a finished quilt. It writes the made-up people's sign-ins to `.secrets/demo.json`, which is not committed: keep that file.
