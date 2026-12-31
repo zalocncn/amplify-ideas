@@ -41,7 +41,7 @@ const open = async (options = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, ...options })
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
-  page.on('console', m => { if (m.type() === 'error' && !/status of (4\d\d)/.test(m.text())) faults.push(m.text()) })
+  page.on('console', m => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) faults.push(m.text()) })
   page.on('pageerror', e => faults.push(String(e)))
   return page
 }
@@ -245,7 +245,90 @@ try {
     await page.context().close()
   })
 
-  assert.deepEqual(faults, [], 'the browser console stays clean')
+  if (real) await step('when things go wrong: taken email, wrong password, a lost connection, a stranger, a forgotten password', async () => {
+    const page = await open()
+    const email = `kay-${randomUUID().slice(0, 8)}@example.com`
+    const password = randomUUID()
+    const signUp = async address => {
+      await page.getByLabel('Your name, as the others know you').fill('Kay')
+      await page.getByLabel('Email').fill(address)
+      await page.getByLabel('Password').fill(password)
+      await button(page, 'Create account').click()
+    }
+    const signOut = async () => {
+      await page.goto(`${url}/account`)
+      await button(page, 'Sign out').click()
+      await page.getByRole('link', { name: 'Sign in' }).waitFor()
+    }
+    await page.goto(`${url}/new`)
+    await signUp(email)
+    await page.getByLabel(/^Who is it for/).fill('Rosa')
+    await page.getByLabel(/^Name of the quilt/).fill('Lost and found')
+    await page.getByText('4 squares').click()
+    await button(page, 'Make the quilt').click()
+    await button(page, 'Row 1, square 1: take this square').click()
+    await page.getByRole('heading', { name: 'Your square' }).waitFor()
+    const board = page.url().replace(/\/\d+$/, '')
+
+    await page.context().setOffline(true)
+    await drag(page, [[200, 700], [600, 300], [900, 420]])
+    await page.getByText('Not saved yet. Trying again').waitFor()
+    await shot(page, '1280-offline')
+    await page.context().setOffline(false)
+    await page.getByText('Saved', { exact: true }).waitFor()
+    await page.reload()
+    await page.locator('.canvas g[clip-path="url(#square)"] path[d*="M"]').first().waitFor({ state: 'attached' })
+    await signOut()
+
+    await page.goto(`${url}/quilts`)
+    await signUp(email)
+    await page.getByRole('alert').waitFor()
+    await shot(page, '1280-taken')
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill('not the password')
+    await button(page, 'Sign in').click()
+    await page.getByRole('alert').waitFor()
+
+    await page.goto(board)
+    await signUp(`x-${email}`)
+    await page.getByRole('heading', { name: 'This quilt did not open' }).waitFor()
+    await shot(page, '1280-stranger')
+    await page.goto(`${url}/quilts`)
+    await page.getByText('No quilts yet').waitFor()
+    await shot(page, '1280-empty')
+    await signOut()
+
+    await page.goto(`${url}/sign-in`)
+    await button(page, 'I forgot my password').click()
+    await page.getByLabel('Email').fill(email)
+    await button(page, 'Email me a link').click()
+    await page.getByText('a link to choose a new password is on its way').waitFor()
+    const mail = arg('--mail') ?? 'http://localhost:8025'
+    let link
+    for (let i = 0; i < 20 && !link; i++) {
+      await page.waitForTimeout(500)
+      const found = await (await fetch(`${mail}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()
+      if (found.messages?.[0]) link = (await (await fetch(`${mail}/api/v1/message/${found.messages[0].ID}`)).json()).Text.match(/https?:\/\/[^\s)>]+/)?.[0]
+    }
+    assert.ok(link, 'the reset email arrived')
+    await page.goto(link)
+    const fresh = randomUUID()
+    await page.getByLabel(/^New password/).fill(fresh)
+    await button(page, 'Change password').click()
+    await page.getByText('Your password is changed.').waitFor()
+    await page.goto(board)
+    await button(page, 'I have an account').click()
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(fresh)
+    await button(page, 'Sign in').click()
+    await button(page, 'Delete this quilt').click()
+    await button(page, 'Delete it for everyone').click()
+    await page.getByText('No quilts yet').waitFor()
+    await page.context().close()
+  })
+
+  const unexpected = faults.filter(f => !/ERR_INTERNET_DISCONNECTED/.test(f))
+  assert.deepEqual(unexpected, [], 'the browser console stays clean')
   console.log(`\n${passed} browser checks passed${real ? ` against ${url}` : ''}, no console errors`)
 } finally {
   await browser.close()

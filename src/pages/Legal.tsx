@@ -26,6 +26,8 @@ export const Privacy = () => (
     <p>No advertising, no visitor tracking, and nothing is sold or given to anyone for marketing. Your browser keeps what it needs to stay signed in. The app and its database run on Amazon Web Services in the United States, which keeps ordinary technical logs, such as internet addresses, for a limited time.</p>
     <h2>Deleting</h2>
     <p>“Erase my drawings and quilts” on <Link href="/account">your account page</Link> works at once. To have the sign-in itself removed, open a request on <a href={`${REPO}/issues`}>the project page</a>. That page is public, so leave your email address out of it.</p>
+    <h2>How long things are kept</h2>
+    <p>Shared quilts stay until somebody deletes them or the app is taken down. The site speaks to its database over an encrypted connection. No system is perfectly secure, so keep secrets off a quilt. If the law requires it, stored information may have to be handed to a court or an authority.</p>
     <h2>Children</h2>
     <p>Accounts are for people aged 13 and over. A teacher or parent can use the one-device way with younger children, because it stores nothing online.</p>
   </section>
@@ -44,7 +46,10 @@ export const Terms = () => (
     <h2>Your account</h2>
     <p>You need to be 13 or older. Keep your password to yourself.</p>
     <h2>No promises</h2>
-    <p>The app is provided as it is, without warranties. As far as the law allows, its maker is not liable for losses that come from using it, including lost drawings.</p>
+    <p>The app is provided as it is, without warranties. As far as the law allows, its maker is not liable for losses that come from using it, including lost drawings. Any liability is limited to what you paid, which is nothing. Rights that your local law gives you as a consumer stay in place.</p>
+    <p>If one part of these terms does not hold, the rest still does. A change to them is shown here with a new date.</p>
+    <h2>Questions</h2>
+    <p>Ask on <a href={`${REPO}/issues`}>the project page</a>. It is public, so leave private details out.</p>
     <h2>The code</h2>
     <p>The code is open source under the MIT License and can be read on <a href={REPO}>the project page</a>.</p>
   </section>
