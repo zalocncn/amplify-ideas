@@ -93,6 +93,7 @@ create table public.squares (
   state      text not null default 'free' check (state in ('free', 'claimed', 'done')),
   maker_id   text references auth."user"(id) on delete set null,
   maker_name text,
+  claimed_at timestamptz,
   hidden     boolean not null default false,
   primary key (quilt_id, idx)
 );
@@ -164,8 +165,16 @@ create policy "members read their quilts" on public.quilts for select to authent
 create policy "organizer deletes a quilt" on public.quilts for delete to authenticated
   using (owner_id = (select auth.uid()));
 
-create policy "members see each other" on public.members for select to authenticated
-  using (quilt_id in (select private.my_quilts()));
+-- You see yourself, the organizer, and whoever has a square. Somebody who only
+-- opened the invitation is listed to nobody.
+create policy "members see who is drawing" on public.members for select to authenticated
+  using (
+    quilt_id in (select private.my_quilts())
+    and (
+      user_id = (select auth.uid())
+      or exists (select 1 from public.squares s where s.quilt_id = members.quilt_id and s.maker_id = members.user_id)
+      or exists (select 1 from public.quilts q where q.id = members.quilt_id and q.owner_id = members.user_id))
+  );
 
 create policy "members see who has which square" on public.squares for select to authenticated
   using (quilt_id in (select private.my_quilts()));

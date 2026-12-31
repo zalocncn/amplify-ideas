@@ -29,12 +29,16 @@ aws amplifygen3 app get --app slipstitch-quilt
    `npm run test:browser -- --url <Visit address>`. All nine checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
 5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own empty database.
 6. Open the production address in a private window and make one quilt with two accounts.
-7. Fill it with the two made-up demo quilts. `aws amplifygen3 backend info --env production` prints the backend address and the publishable key, both public values:
+7. Fill it with the made-up demo quilts. `aws amplifygen3 backend info --env production` prints the backend address and the publishable key, both public values:
    `npm run demo -- --backend <backend address> --key <publishable key> --site <Visit address>`
-   It prints an invitation link (five finished squares, a free one beside each) and the link of a finished quilt. It writes the made-up organizer's sign-in to `.secrets/demo.json`, which is not committed: keep that file.
-   When visitors have taken most of the free squares, `npm run demo -- --free` deletes the visitors' drawings on that quilt and frees their squares.
+   It prints three invitation links (five finished squares each, with free ones beside them, so one visitor cannot use them all up) and the link of a finished quilt. It writes the made-up people's sign-ins to `.secrets/demo.json`, which is not committed: keep that file.
+8. Run the daily upkeep once by hand and read what it says:
+   `npm run demo -- --daily`
+   It ends with `finished quilt: opens`. Then schedule it, on a computer that is awake at that hour. Open `crontab -e` and add this line, with the full path of the project folder and of the folder that `which node` names:
+   `0 9 * * * cd <project folder> && PATH=<node folder>:$PATH npm run demo -- --daily >> .secrets/daily.log 2>&1`
+   On each demo quilt with fewer than three free squares, it deletes visitors' finished drawings, the oldest first, until three are free. A square somebody is still drawing is left alone for six hours. Then it opens the finished quilt in a real browser, which also keeps the backend from pausing. It needs the Chromium that the browser test uses.
 
-Later changes: commit, then repeat 2 to 6. To deploy on every push instead: `aws amplifygen3 app edit --git . --git-branch main`.
+Later changes: commit, then repeat 2 to 6. The demo quilts stay. To deploy on every push instead: `aws amplifygen3 app edit --git . --git-branch main`.
 
 Never edit a migration that has been deployed. Add a new one with `aws amplifygen3 local migration create <name>`.
 
@@ -63,8 +67,8 @@ Going over a Basic limit stops things. It does not start a bill. Money would onl
 3. Wait one more hour, read both again and write down the difference. It has to stay well under 3 a day (100 hours over 31 days is 3.2), with room left for visitors.
 4. If it is more than 1 a day, find out why before going on: `aws amplifygen3 logs get -e preview` shows who is calling.
 5. Before January 16, delete the preview branch and its data: `aws amplifygen3 branch delete --env preview --name source-upload`. It asks first. A later preview deploy makes a new, empty one.
-6. From the production deploy to the end of judging, load the finished demo quilt's `/v/` link once a day **in a real browser**. A plain download of the page does not reach the database, because the page asks for the quilt from the browser. One load a day is enough, and more would only spend hours.
-7. Read `BCU-hours this month` for production once a week. Above 60 before the 20th, stop anything automatic except the daily load.
+6. From the production deploy to the end of judging, keep the daily upkeep of step B8 running, and look at the end of `.secrets/daily.log` twice a week. It loads the finished demo quilt in a real browser, because a plain download of the page does not reach the database. Once a day is enough, and more would only spend hours.
+7. Read `BCU-hours this month` for production once a week. Above 60 before the 20th, stop anything automatic except the daily upkeep.
 
 ## D. Without the backend
 

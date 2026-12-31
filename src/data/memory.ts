@@ -7,7 +7,7 @@ import { Refused, type Backend, type Problem, type User } from './types'
  * tests run one list of checks against both, so the two cannot drift apart.
  * It is never part of a normal build (see src/data/index.ts).
  */
-type SquareRec = { state: 'free' | 'claimed' | 'done'; maker: string | null; name: string | null; hidden: boolean; art: Art | null }
+type SquareRec = { state: 'free' | 'claimed' | 'done'; maker: string | null; name: string | null; hidden: boolean; art: Art | null; at: string | null }
 type QuiltRec = {
   id: string; owner: string; title: string; recipient: string; message: string; cols: number; rows: number
   invite: string; view: string | null; status: 'open' | 'unfolded'; members: { user: string; name: string }[]; squares: SquareRec[]
@@ -36,6 +36,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
   const enter = (u: User): User => { signedIn = u.id; remember(u.id); changed(); return { id: u.id, email: u.email, name: u.name } }
   const oneAtATime = (q: QuiltRec, user: string) => { if (q.squares.some(s => s.maker === user && s.state === 'claimed')) no('finish_first') }
   const seams = (q: QuiltRec, idx: number) => seamsFor(idx, q.cols, q.rows, i => (q.squares[i]!.state === 'done' ? q.squares[i]!.art : null))
+  const holds = (q: QuiltRec, user: string) => q.squares.some(s => s.maker === user)
   const countBack = (q: QuiltRec, user: string, idx: number) => {
     if (q.squares[idx]!.maker === user && seams(q, idx).length) q.givenBack[user] = (q.givenBack[user] ?? 0) + 1
   }
@@ -72,7 +73,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       const q: QuiltRec = {
         id: id(), owner: user, title: n.title.trim(), recipient: n.recipient.trim(), message: n.message.trim(), cols: n.cols, rows: n.rows,
         invite: id().replaceAll('-', '').slice(0, 24), view: null, status: 'open', members: [{ user, name: n.name.trim() }],
-        squares: Array.from({ length: n.cols * n.rows }, () => ({ state: 'free', maker: null, name: null, hidden: false, art: null })),
+        squares: Array.from({ length: n.cols * n.rows }, () => ({ state: 'free', maker: null, name: null, hidden: false, art: null, at: null })),
         givenBack: {},
       }
       world.quilts.push(q)
@@ -83,8 +84,8 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       const q = mine(quilt)
       return {
         id: q.id, title: q.title, recipient: q.recipient, message: q.message, cols: q.cols, rows: q.rows, status: q.status,
-        mine: q.owner === signedIn, inviteCode: q.invite, viewToken: q.view, members: q.members.map(m => m.name),
-        squares: q.squares.map((s, idx) => ({ idx, state: s.state, maker: s.name, mine: s.maker === signedIn, hidden: s.hidden })),
+        mine: q.owner === signedIn, inviteCode: q.invite, viewToken: q.view, members: q.members.filter(m => m.user === signedIn || m.user === q.owner || holds(q, m.user)).map(m => m.name),
+        squares: q.squares.map((s, idx) => ({ idx, state: s.state, maker: s.name, mine: s.maker === signedIn, hidden: s.hidden, claimedAt: s.at })),
       }
     },
     async deleteQuilt(quilt) {
@@ -105,7 +106,11 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       const q = world.quilts.find(x => x.invite === code) ?? no('no_such_invite')
       if (q.members.some(m => m.user === user)) return q.id
       if (q.status !== 'open') no('already_unfolded')
-      if (q.members.length >= 40) no('quilt_full')
+      if (q.members.length >= 40) {
+        const waiting = q.members.findIndex(m => m.user !== q.owner && !holds(q, m.user))
+        if (waiting < 0) no('quilt_full')
+        q.members.splice(waiting, 1)
+      }
       q.members.push({ user, name: name.trim() })
       changed()
       return q.id
@@ -119,7 +124,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       if ((q.givenBack[user] ?? 0) >= 2) no('gave_back_twice')
       const s = q.squares[idx]
       if (s?.state !== 'free') return no('square_taken')
-      Object.assign(s, { state: 'claimed', maker: user, name: member.name, art: blankArt() })
+      Object.assign(s, { state: 'claimed', maker: user, name: member.name, art: blankArt(), at: new Date().toISOString() })
       changed()
     },
     async release(quilt, idx) {
@@ -128,7 +133,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       const s = q.squares[idx]
       if (!s || s.state === 'free' || (s.maker !== user && q.owner !== user)) return no('not_your_square')
       countBack(q, user, idx)
-      Object.assign(s, { state: 'free', maker: null, name: null, art: null })
+      Object.assign(s, { state: 'free', maker: null, name: null, art: null, at: null })
       changed()
     },
     async reopen(quilt, idx) {
@@ -138,6 +143,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       const s = q.squares[idx]
       if (s?.maker !== user || s.state !== 'done') return no('not_your_square')
       s.state = 'claimed'
+      s.at = new Date().toISOString()
       changed()
     },
     async finish(quilt, idx) {
@@ -208,7 +214,7 @@ export function memoryBackend(world: World, changed: () => void = () => {}, star
       for (const q of world.quilts) {
         q.squares.forEach((_, idx) => countBack(q, user, idx))
         q.members = q.members.filter(m => m.user !== user)
-        for (const s of q.squares) if (s.maker === user) Object.assign(s, { state: 'free', maker: null, name: null, hidden: false, art: null })
+        for (const s of q.squares) if (s.maker === user) Object.assign(s, { state: 'free', maker: null, name: null, hidden: false, art: null, at: null })
       }
       changed()
     },

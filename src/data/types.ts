@@ -3,7 +3,7 @@ import type { Seam } from '../lib/seams'
 
 export type User = { id: string; email: string; name: string }
 export type QuiltCard = { id: string; title: string; recipient: string; cols: number; rows: number; status: 'open' | 'unfolded'; mine: boolean; done: number }
-export type Square = { idx: number; state: 'free' | 'claimed' | 'done'; maker: string | null; mine: boolean; hidden: boolean }
+export type Square = { idx: number; state: 'free' | 'claimed' | 'done'; maker: string | null; mine: boolean; hidden: boolean; claimedAt: string | null }
 export type Quilt = {
   id: string
   title: string

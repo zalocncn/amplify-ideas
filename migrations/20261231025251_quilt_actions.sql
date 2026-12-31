@@ -46,17 +46,40 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   where q.invite_code = p_code
 $$;
 
+-- A quilt has room for 40 people. At most 16 of them can hold a square, so when
+-- it is full, whoever has waited longest without one makes room. They can open
+-- the invitation again, and what they gave back is still counted. Somebody with a
+-- square, and the organizer, are never moved.
 create function public.join_quilt(p_code text, p_name text)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   me text := private.me();
   q public.quilts;
+  waiting text;
+  made_room boolean := false;
 begin
-  select * into q from public.quilts where invite_code = p_code;
+  -- The lock lets one person in at a time, so the count below holds.
+  select * into q from public.quilts where invite_code = p_code for update;
   if not found then raise exception 'no_such_invite'; end if;
   if exists (select 1 from public.members where quilt_id = q.id and user_id = me) then return q.id; end if;
   if q.status <> 'open' then raise exception 'already_unfolded'; end if;
-  if (select count(*) from public.members where quilt_id = q.id) >= 40 then raise exception 'quilt_full'; end if;
+  if (select count(*) from public.members where quilt_id = q.id) >= 40 then
+    -- Rows somebody is taking a square with are locked, and skipped. Each of the
+    -- others is looked at again once it is locked here.
+    for waiting in
+      select m.user_id from public.members m
+      where m.quilt_id = q.id and m.user_id <> q.owner_id
+        and not exists (select 1 from public.squares s where s.quilt_id = q.id and s.maker_id = m.user_id)
+      order by m.joined_at limit 5 for update of m skip locked
+    loop
+      if not exists (select 1 from public.squares s where s.quilt_id = q.id and s.maker_id = waiting) then
+        delete from public.members where quilt_id = q.id and user_id = waiting;
+        made_room := true;
+        exit;
+      end if;
+    end loop;
+    if not made_room then raise exception 'quilt_full'; end if;
+  end if;
   insert into public.members (quilt_id, user_id, name) values (q.id, me, private.clean(p_name))
   on conflict do nothing;
   return q.id;
@@ -77,7 +100,7 @@ begin
   -- Without this, one person could take and return square after square and piece
   -- a drawing together from its edges.
   if exists (select 1 from private.returns where quilt_id = p_quilt and user_id = me and given_back >= 2) then raise exception 'gave_back_twice'; end if;
-  update public.squares set state = 'claimed', maker_id = me, maker_name = my_name
+  update public.squares set state = 'claimed', maker_id = me, maker_name = my_name, claimed_at = now()
     where quilt_id = p_quilt and idx = p_idx and state = 'free';
   if not found then raise exception 'square_taken'; end if;
   insert into public.drawings (quilt_id, idx, maker_id, art) values (p_quilt, p_idx, me, private.blank_art());
@@ -125,7 +148,7 @@ begin
   perform 1 from public.quilts where id = p_quilt and status = 'open' for share;
   if not found then raise exception 'already_unfolded'; end if;
   if exists (select 1 from public.squares where quilt_id = p_quilt and maker_id = me and state = 'claimed') then raise exception 'finish_first'; end if;
-  update public.squares set state = 'claimed' where quilt_id = p_quilt and idx = p_idx and maker_id = me and state = 'done';
+  update public.squares set state = 'claimed', claimed_at = now() where quilt_id = p_quilt and idx = p_idx and maker_id = me and state = 'done';
   if not found then raise exception 'not_your_square'; end if;
   update public.drawings set editable = true where quilt_id = p_quilt and idx = p_idx;
   delete from public.seams where quilt_id = p_quilt and from_idx = p_idx;
@@ -143,7 +166,7 @@ begin
   perform 1 from public.quilts where id = p_quilt and status = 'open' for share;
   if not found then raise exception 'already_unfolded'; end if;
   select s.maker_id into maker from public.squares s where s.quilt_id = p_quilt and s.idx = p_idx for update;
-  update public.squares s set state = 'free', maker_id = null, maker_name = null
+  update public.squares s set state = 'free', maker_id = null, maker_name = null, claimed_at = null
     where s.quilt_id = p_quilt and s.idx = p_idx and s.state <> 'free'
       and (s.maker_id = me or exists (select 1 from public.quilts q where q.id = p_quilt and q.owner_id = me));
   if not found then raise exception 'not_your_square'; end if;
@@ -214,7 +237,7 @@ begin
   delete from public.seams x using public.squares s
     where s.quilt_id = x.quilt_id and s.idx = x.from_idx and s.maker_id = me;
   delete from public.drawings where maker_id = me;
-  update public.squares set state = 'free', maker_id = null, maker_name = null, hidden = false where maker_id = me;
+  update public.squares set state = 'free', maker_id = null, maker_name = null, claimed_at = null, hidden = false where maker_id = me;
   delete from public.members where user_id = me;
 end $$;
 

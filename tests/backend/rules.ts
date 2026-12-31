@@ -191,21 +191,97 @@ export function rules(open: Open) {
     })
   })
 
-  it('the demo has free squares beside finished ones, and a finished quilt behind a link', async () => {
-    const people: Backend[] = []
-    const demo = await makeDemo(async name => { const b = await open(name.toLowerCase().replace(/\W/g, '')); people.push(b); return b })
-    const visitor = await open('visitor')
-    await visitor.join(demo.inviteCode, 'Visitor')
-    expect((await visitor.quilt(demo.quilt)).squares.map(s => s.state)).toEqual(['done', 'free', 'done', 'free', 'done', 'free', 'done', 'free', 'done'])
-    expect(await visitor.drawings(demo.quilt)).toEqual([])
-    await visitor.claim(demo.quilt, 1)
-    const seams = await visitor.seams(demo.quilt, 1)
-    expect(seams.map(s => s.side).sort()).toEqual(['e', 's', 'w'])
-    expect(threads(seams, []).length).toBeGreaterThanOrEqual(2)
-    expect((await visitor.view(demo.viewToken)).squares).toHaveLength(9)
-    expect(await freeUp(people[0]!, demo.quilt)).toBe(0)
-    expect(await freeUp(people[0]!, demo.quilt, 4)).toBe(1)
-    expect((await visitor.quilt(demo.quilt)).squares.filter(s => s.state === 'free')).toHaveLength(4)
+  describe('the demo', () => {
+    const FREE = ['done', 'free', 'done', 'free', 'done', 'free', 'done', 'free', 'done']
+    const demo = async (copies: number) => {
+      const people: Backend[] = []
+      const made = await makeDemo(async name => { const b = await open(name.toLowerCase().replace(/\W/g, '')); people.push(b); return b }, copies)
+      return { ...made, owner: people[0]! }
+    }
+    const states = async (who: Backend, id: string) => (await who.quilt(id)).squares.map(s => s.state)
+
+    it('has free squares beside finished ones, spare copies, and a finished quilt behind a link', async () => {
+      const { open: quilts, viewToken } = await demo(3)
+      const visitor = await open('visitor')
+      expect(new Set(quilts.map(q => q.id)).size).toBe(3)
+      for (const q of quilts) {
+        expect((await visitor.invite(q.inviteCode)).title).toContain('Use any made-up name')
+        await visitor.join(q.inviteCode, 'Visitor')
+        expect(await states(visitor, q.id)).toEqual(FREE)
+        expect(await visitor.drawings(q.id)).toEqual([])
+      }
+      await visitor.claim(quilts[0]!.id, 1)
+      const seams = await visitor.seams(quilts[0]!.id, 1)
+      expect(seams.map(s => s.side).sort()).toEqual(['e', 's', 'w'])
+      expect(threads(seams, []).length).toBeGreaterThanOrEqual(2)
+      expect((await visitor.view(viewToken)).squares).toHaveLength(9)
+    })
+
+    it('the demo invitation still works after 60 visitors', async () => {
+      const { open: [quilt], owner } = await demo(1)
+      const { id, inviteCode } = quilt!
+      const first = await open('first')
+      await first.join(inviteCode, 'First')
+      await first.claim(id, 1)
+      const second = await open('second')
+      await second.join(inviteCode, 'Second')
+      // Gives back the two squares it may, and only then is pushed out by the crowd.
+      for (const idx of [3, 5]) { await second.claim(id, idx); await second.release(id, idx) }
+      let last = second
+      for (let i = 0; i < 6; i++) {
+        const ten = await Promise.all(Array.from({ length: 10 }, (_, n) => open(`crowd${i * 10 + n}`)))
+        await Promise.all(ten.map((v, n) => v.join(inviteCode, `Visitor ${i * 10 + n}`)))
+        last = ten[9]!
+      }
+      expect(await states(last, id)).toEqual(['done', 'claimed', 'done', 'free', 'done', 'free', 'done', 'free', 'done'])
+      await last.claim(id, 3)
+      expect(await last.seams(id, 3)).toHaveLength(3)
+
+      // Whoever holds a square stays, the organizer stays, and so does everything they can do.
+      expect(await first.seams(id, 1)).toHaveLength(3)
+      await first.saveDrawing(id, 1, across)
+      await first.finish(id, 1)
+      expect((await owner.quilt(id)).mine).toBe(true)
+
+      // Whoever was moved can read nothing, not even the quilt, until they come back, and then starts no new count.
+      await refused(second.quilt(id), 'not_found')
+      expect(await second.drawings(id)).toEqual([])
+      expect(await second.seams(id, 3)).toEqual([])
+      await refused(second.claim(id, 5), 'not_a_member')
+      await second.join(inviteCode, 'Second')
+      await refused(second.claim(id, 5), 'gave_back_twice')
+    }, 120_000)
+
+    it('makes room from finished squares first, and leaves one that is being drawn alone for six hours', async () => {
+      const { open: [quilt], owner } = await demo(1)
+      const { id, inviteCode } = quilt!
+      const [ann, bo] = [await open('ann'), await open('bo')]
+      await ann.join(inviteCode, 'Ann')
+      await bo.join(inviteCode, 'Bo')
+      await ann.claim(id, 1)
+      await ann.saveDrawing(id, 1, across)
+      expect(await freeUp(owner, id)).toBe(0)
+      for (const idx of [3, 5, 7]) await draw(bo, id, idx)
+
+      expect(await freeUp(owner, id)).toBe(3)
+      expect(await ann.drawing(id, 1)).toEqual(across)
+      expect(await states(owner, id)).toEqual(['done', 'claimed', 'done', 'free', 'done', 'free', 'done', 'free', 'done'])
+      expect(await freeUp(owner, id, { atLeast: 4, now: Date.now() + 5 * 3_600_000 })).toBe(0)
+      expect(await freeUp(owner, id, { atLeast: 4, now: Date.now() + 7 * 3_600_000 })).toBe(1)
+      expect(await states(owner, id)).toEqual(FREE)
+    })
+  })
+
+  it('lists you, the organizer and whoever has a square, and nobody who only opened the invitation', async () => {
+    const { ana, ben, eve, id, inviteCode } = await start()
+    await eve.join(inviteCode, 'Eve')
+    expect((await ben.quilt(id)).members).toEqual(['Ana', 'Ben'])
+    expect((await eve.quilt(id)).members).toEqual(['Ana', 'Eve'])
+    expect((await ana.quilt(id)).members).toEqual(['Ana'])
+    await ben.claim(id, 0)
+    expect((await eve.quilt(id)).members).toEqual(['Ana', 'Ben', 'Eve'])
+    await ben.release(id, 0)
+    expect((await eve.quilt(id)).members).toEqual(['Ana', 'Eve'])
   })
 
   it('an invitation shows what it is for, and no names of makers', async () => {

@@ -17,7 +17,7 @@ export const Privacy = () => (
     </ul>
     <h2>Who sees what</h2>
     <ul>
-      <li>People on the same quilt see your name on it and which square is yours. They do not see your email address.</li>
+      <li>Once you take a square, people on the same quilt see your name and which square is yours. If you start a quilt, they see your name from the beginning. They do not see your email address.</li>
       <li>Before the unfolding, your drawing is given to you only. The narrow edge of a finished square is given to whoever draws beside it.</li>
       <li>After the unfolding, everyone on the quilt sees the finished squares, and so does anyone who has the link made for the recipient.</li>
       <li>The person who runs the app can reach the database to keep it working.</li>

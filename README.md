@@ -24,7 +24,7 @@ aws amplifygen3 local run
 
 That starts Postgres, sign-in and the data API in a container, applies `migrations/`, and opens the app on http://localhost:5173. Emails, such as password resets, land in the mail catcher on http://localhost:8025. `aws amplifygen3 local stop` ends it, and `local destroy` also deletes its data.
 
-To fill it with two made-up quilts, one half finished and one unfolded:
+To fill it with made-up quilts, three half finished and one unfolded:
 
 ```sh
 npm run demo -- --backend http://localhost:3001 --key hpk_v1.local --site http://localhost:5173
@@ -40,7 +40,7 @@ To put it online, see [docs/DEPLOY_STEPS.md](docs/DEPLOY_STEPS.md).
 | Drawing model, seams, shapes | `src/lib/` |
 | Backend calls, and a stand-in with the same rules for tests | `src/data/` |
 | Screens | `src/pages/`, `src/ui/` |
-| Two made-up quilts to look at | `demo/` |
+| Made-up quilts to look at | `demo/` |
 | Hosting, sign-in and backend settings | `amplify.jsonc` |
 
 **A square** is a list of strokes on a 1000 by 1000 grid, stored as JSON. The database checks its shape and size before it accepts one, and refuses a drawing with any field it does not know.
@@ -52,6 +52,7 @@ To put it online, see [docs/DEPLOY_STEPS.md](docs/DEPLOY_STEPS.md).
 - before the unfolding, a drawing is returned to its maker and to nobody else;
 - a seam is returned to whoever holds the square it borders;
 - after the unfolding, finished squares are returned to the people on the quilt;
+- names are returned for the organizer and for people who hold a square, not for somebody who only opened the invitation;
 - tables take almost no direct writes. Joining, taking a square, finishing and unfolding go through functions that check who is asking.
 
 The recipient has no account. Their link carries a random token, and one function returns the finished quilt for it.
@@ -77,6 +78,7 @@ The browser test uses a Chromium installed by Playwright, or the one in the `CHR
 ## Known limits
 
 - One quilt has 4 to 16 squares.
+- A quilt holds 40 people. When it is full, the next person takes the place of whoever has waited longest without a square. That person can open the invitation again. Nobody who holds a square is moved, and neither is the organizer.
 - "Erase my drawings and quilts" removes everything a person made. The sign-in record itself has to be removed by whoever runs the app (docs/DEPLOY_STEPS.md, part E).
 - `npm audit` reports a problem in the phone sign-in of a library that the Amplify client brings along. This app does not use phone sign-in.
 

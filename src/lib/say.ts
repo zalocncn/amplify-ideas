@@ -12,7 +12,7 @@ const WORDS: Record<Problem, string> = {
   too_many_quilts: 'You have 30 quilts, which is the most one person can keep. Delete one to start another.',
   no_such_invite: 'This invitation does not match any quilt. Ask for the link again: part of it may be missing.',
   already_unfolded: 'This quilt has been unfolded, so its squares can no longer change.',
-  quilt_full: 'This quilt already has 40 people, which is the most it can hold.',
+  quilt_full: 'Many people are joining this quilt right now. Try again in a moment.',
   not_a_member: 'You are not part of this quilt. Open the invitation link to join.',
   finish_first: 'You already have a square in hand. Finish it or give it back first.',
   gave_back_twice: 'You have given back two squares on this quilt, so you cannot take another one.',

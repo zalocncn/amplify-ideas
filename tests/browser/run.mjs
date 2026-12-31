@@ -3,25 +3,16 @@
 //   npm run test:browser -- --url http://localhost:5173  against `aws amplifygen3 local run`
 // --shots <folder> saves a picture of every step.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright-core'
 import { build, preview } from 'vite'
+import { browserPath } from './chromium.mjs'
 
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1] }
 const shots = arg('--shots')
 if (shots) mkdirSync(shots, { recursive: true })
-
-function browserPath() {
-  if (process.env.CHROMIUM) return process.env.CHROMIUM
-  const cache = join(homedir(), 'Library/Caches/ms-playwright')
-  const dirs = existsSync(cache) ? readdirSync(cache).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse() : []
-  for (const d of dirs) for (const p of ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-linux64/chrome-headless-shell'])
-    if (existsSync(join(cache, d, p))) return join(cache, d, p)
-  return undefined
-}
 
 let server
 let url = arg('--url')

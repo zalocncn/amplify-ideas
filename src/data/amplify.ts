@@ -32,7 +32,7 @@ function unwrap<T>(r: { data: T; error: AnyError | null; status?: number }): Non
   return r.data as NonNullable<T>
 }
 
-type SquareRow = { idx: number; state: 'free' | 'claimed' | 'done'; maker_id: string | null; maker_name: string | null; hidden: boolean }
+type SquareRow = { idx: number; state: 'free' | 'claimed' | 'done'; maker_id: string | null; maker_name: string | null; hidden: boolean; claimed_at: string | null }
 
 export function amplifyBackend(url: string, key: string, options?: Parameters<typeof createClient>[2]): Backend {
   const client = createClient<any>(url, key, options)
@@ -99,7 +99,7 @@ export function amplifyBackend(url: string, key: string, options?: Parameters<ty
     async quilt(id) {
       const user = await me()
       const q = unwrap(await client.from('quilts')
-        .select('*, squares(idx, state, maker_id, maker_name, hidden), members(name, joined_at)')
+        .select('*, squares(idx, state, maker_id, maker_name, hidden, claimed_at), members(name, joined_at)')
         .eq('id', id).limit(1)) as any[]
       const row = q[0]
       if (!row) throw new Refused('not_found')
@@ -107,7 +107,7 @@ export function amplifyBackend(url: string, key: string, options?: Parameters<ty
         id: row.id, title: row.title, recipient: row.recipient, message: row.message, cols: row.cols, rows: row.rows,
         status: row.status, mine: row.owner_id === user.id, inviteCode: row.invite_code, viewToken: row.view_token,
         squares: (row.squares as SquareRow[]).sort((a, b) => a.idx - b.idx).map(s => ({
-          idx: s.idx, state: s.state, maker: s.maker_name, mine: s.maker_id === user.id, hidden: s.hidden,
+          idx: s.idx, state: s.state, maker: s.maker_name, mine: s.maker_id === user.id, hidden: s.hidden, claimedAt: s.claimed_at,
         })),
         members: (row.members as { name: string; joined_at: string }[])
           .sort((a, b) => a.joined_at.localeCompare(b.joined_at)).map(m => m.name),
