@@ -5,7 +5,7 @@
 //   npm run demo -- --daily
 //       frees squares on the demo quilts where few are left, then opens the finished quilt in a browser
 //   npm run demo -- --film --backend ... --key ... --site ...
-//       makes two quilts to film, with the sign-ins to use
+//       makes two quilts to film, with the sign-ins to use. --signins <file> keeps them in another file
 //   npm run demo -- --film-done
 //       deletes them, so a link that can be read in the video opens nothing
 //
@@ -19,7 +19,7 @@ import { browserPath } from '../tests/browser/chromium.mjs'
 
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
 const has = name => process.argv.includes(name)
-const DEMO = '.secrets/demo.json', FILM = '.secrets/film.json'
+const DEMO = '.secrets/demo.json', FILM = arg('--signins') ?? '.secrets/film.json'
 const { module: { amplifyBackend, makeDemo, makeFilm, freeUp, patiently } } = await runnerImport('./demo/make.ts')
 
 const read = file => {
