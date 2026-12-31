@@ -10,7 +10,7 @@ Runs on AWS Amplify's Basic plan ($0 a month) in **us-east-2 (Ohio)**. No code c
 
 If a command says the credentials expired, repeat step 1.
 
-**Before going on**, open the Amplify console and check that the plan reads **Basic** and overage is off. Some new accounts have an app limit of 0. That shows up in step B2 as `You've reached the maximum number of apps for your account`. Only AWS Support can raise it. Part D works without it.
+**Before going on**, open the Amplify console and check that the plan reads **Basic** and overage is off. The command line does not show either. What it does show is the plan of the whole AWS account: `aws freetier get-account-plan-state --region us-east-1`. Some new accounts have an app limit of 0. That shows up in step B2 as `You've reached the maximum number of apps for your account`. Only AWS Support can raise it. Part D works without it.
 
 ## B. Deploy
 
@@ -23,8 +23,8 @@ aws amplifygen3 app get --app slipstitch-quilt
 ```
 
 1. `app get` should say the app is not found. If it shows an app that is not this one, change `name` in `amplify.jsonc`, because `deploy` would write over it.
-2. Preview: `aws amplifygen3 deploy`. The first one creates the app, its roles, the database and the sign-in service, and applies `migrations/`. It can stay `Queued` for up to an hour.
-3. Read the end of the output: the backend is `READY`, three things are listed (a `Visit:` address, the branch, the migrations applied), and there is no `Warning:` from the security lint.
+2. Preview: `aws amplifygen3 deploy`. The first one creates the app, its roles, the database and the sign-in service, and applies `migrations/`. It can stay `Queued` for up to an hour, but the first one here took about two minutes in all.
+3. Read the end of the output: the backend is `READY`, three things are listed (a `Visit:` address, the branch, the migrations applied), and there is no `Warning:`. The deploy says nothing when the security lint is clean, so ask for it: `aws amplifygen3 db lint --env preview` should answer `(0 rows)`.
 4. Test the preview address:
    `npm run test:browser -- --url <Visit address>`. All nine checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
 5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own empty database.
@@ -65,7 +65,7 @@ Going over a Basic limit stops things. It does not start a bill. Money would onl
 
 1. After the first preview deploy, note the reading: `aws amplifygen3 branch get --env preview --name source-upload`, line `BCU-hours this month`. `aws amplifygen3 app get --app slipstitch-quilt` shows the backend's total. Readings lag by about an hour.
 2. Leave the preview alone for 24 hours. No open tabs, no tests.
-3. Wait one more hour, read both again and write down the difference. It has to stay well under 3 a day (100 hours over 31 days is 3.2), with room left for visitors.
+3. Wait one more hour, read both again and write down the difference. The count starts again at zero each month, so do not measure across the 1st: read on or after the 2nd what the new month has used so far. `--output json` shows more digits (`MonthlyBackendCapacityUnitHours`). It has to stay well under 3 a day (100 hours over 31 days is 3.2), with room left for visitors.
 4. If it is more than 1 a day, find out why before going on: `aws amplifygen3 logs get -e preview` shows who is calling.
 5. Before January 16, delete the preview branch and its data: `aws amplifygen3 branch delete --env preview --name source-upload`. It asks first. A later preview deploy makes a new, empty one.
 6. From the production deploy to the end of judging, keep the daily upkeep of step B8 running, and read `.secrets/daily.log` twice a week. It loads the finished demo quilt in a real browser, because a plain download of the page does not reach the database. Once a day is enough to keep the backend from pausing. Two or three times a day keeps demo squares free, but each run spends hours: do it only if step 3 came out under 1 a day, and go back to once a day if step 7 reads too high.
