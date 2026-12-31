@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-test/
+.secrets/
+amplify.local.json
+.amplify/
+.env*
+.DS_Store
+test-results/
+
+/amplify.local.json
