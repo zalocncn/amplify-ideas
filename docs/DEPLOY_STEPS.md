@@ -27,7 +27,7 @@ aws amplifygen3 app get --app slipstitch-quilt
 3. Read the end of the output: the backend is `READY`, three things are listed (a `Visit:` address, the branch, the migrations applied), and there is no `Warning:`. The deploy says nothing when the security lint is clean, so ask for it: `aws amplifygen3 db lint --env preview` should answer `(0 rows)`.
 4. Test the preview address:
    `npm run test:browser -- --url <Visit address>`. All nine checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
-5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own empty database.
+5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own backend and its own empty database, so nothing done there wakes the preview.
 6. Open the production address in a private window and make one quilt with two accounts.
 7. Fill it with the made-up demo quilts. `aws amplifygen3 backend info --env production` prints the backend address and the publishable key, both public values:
    `npm run demo -- --backend <backend address> --key <publishable key> --site <Visit address>`
