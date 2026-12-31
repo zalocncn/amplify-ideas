@@ -69,7 +69,7 @@ footer { margin-top: 5rem; padding-block: 1.75rem; color: var(--soft); font-size
 .page > form, .page > .problem, .page > .waiting { width: 100%; }
 .text { gap: 0.9rem; }
 .text h2 { margin-top: 1.1rem; font-size: 1.3rem; }
-.text ul { padding-left: 1.2rem; display: grid; gap: 0.4rem; }
+.text ul, .text ol { padding-left: 1.2rem; display: grid; gap: 0.4rem; }
 .bar { width: 100%; display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; }
 .bar h1 { margin-right: auto; }
 
@@ -122,6 +122,10 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
 .board .quilt { gap: 4px; }
 .next { display: grid; gap: 0.6rem; justify-items: start; }
 .peek { display: grid; gap: 0.7rem; justify-items: start; }
+.sent { margin: 0; display: grid; gap: 0.3rem; width: 100%; font-size: 0.94rem; }
+.sent dt { font-weight: 700; }
+.sent dd { margin: 0 0 0.5rem; padding: 0.6rem 0.8rem; background: var(--card); border-radius: var(--round); overflow-wrap: anywhere; }
+.sent code, .reference { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .cell { position: relative; aspect-ratio: 1; background: #dbe2f0; border-radius: 2px; overflow: hidden; display: grid; }
 .cell > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cell.claimed:not(.yours) { background: repeating-linear-gradient(45deg, #dbe2f0 0 10px, #cbd5e9 10px 20px); }

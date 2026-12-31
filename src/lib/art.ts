@@ -14,7 +14,8 @@ export type Art = { v: 1; cloth: Cloth; marks: Mark[] }
 
 export const SIZE = 1000
 export const MAX_MARKS = 400
-export const MAX_NUMBERS_PER_MARK = 4000
+/** 200 points. Longer lines are split; the database holds to the same number. */
+export const MAX_NUMBERS_PER_MARK = 400
 export const MAX_NUMBERS = 24000
 
 export const CLOTHS = [
@@ -45,32 +46,39 @@ export const blankArt = (): Art => ({ v: 1, cloth: { c: 7, p: 0 }, marks: [] })
 const int = (v: unknown, lo: number, hi: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi
 
-const isPoints = (p: unknown): p is number[] =>
-  Array.isArray(p) && p.length >= 4 && p.length <= MAX_NUMBERS_PER_MARK && p.length % 2 === 0 && p.every(n => int(n, 0, SIZE))
+const only = (v: object, ...keys: string[]) => Object.keys(v).every(k => keys.includes(k))
 
-export function readMarks(v: unknown): Mark[] | null {
-  if (!Array.isArray(v) || v.length > MAX_MARKS) return null
+const isPoints = (p: unknown, most: number): p is number[] =>
+  Array.isArray(p) && p.length >= 4 && p.length <= most && p.length % 2 === 0 && p.every(n => int(n, 0, SIZE))
+
+type Limits = { marks: number; perMark: number; numbers: number }
+const DRAWING: Limits = { marks: MAX_MARKS, perMark: MAX_NUMBERS_PER_MARK, numbers: MAX_NUMBERS }
+/** Cutting a strip can turn one zigzag line into many, so a strip may hold more marks than a drawing. */
+export const STRIP: Limits = { marks: MAX_NUMBERS / 2, perMark: MAX_NUMBERS_PER_MARK * 2, numbers: MAX_NUMBERS * 2 }
+
+export function readMarks(v: unknown, limits = DRAWING): Mark[] | null {
+  if (!Array.isArray(v) || v.length > limits.marks) return null
   const out: Mark[] = []
   let total = 0
   for (const m of v) {
-    if (typeof m !== 'object' || m === null) return null
+    if (typeof m !== 'object' || m === null || !only(m, 'c', 'w', 'f', 'p')) return null
     const { c, w, f, p } = m as Record<string, unknown>
-    if (!int(c, 0, CLOTHS.length - 1) || !int(w, 1, 90) || !int(f, 0, 1) || !isPoints(p)) return null
+    if (!int(c, 0, CLOTHS.length - 1) || !int(w, 1, 90) || !int(f, 0, 1) || !isPoints(p, limits.perMark)) return null
     total += p.length
     out.push({ c, w, f: f as 0 | 1, p })
   }
-  return total <= MAX_NUMBERS ? out : null
+  return total <= limits.numbers ? out : null
 }
 
 export function readCloth(v: unknown): Cloth | null {
-  if (typeof v !== 'object' || v === null) return null
+  if (typeof v !== 'object' || v === null || !only(v, 'c', 'p')) return null
   const { c, p } = v as Record<string, unknown>
   return int(c, 0, CLOTHS.length - 1) && int(p, 0, PATTERNS.length - 1) ? { c, p } : null
 }
 
 /** Reads a drawing that came from outside this code. Anything unexpected is refused whole. */
 export function readArt(v: unknown): Art | null {
-  if (typeof v !== 'object' || v === null || (v as { v?: unknown }).v !== 1) return null
+  if (typeof v !== 'object' || v === null || (v as { v?: unknown }).v !== 1 || !only(v, 'v', 'cloth', 'marks')) return null
   const cloth = readCloth((v as { cloth?: unknown }).cloth)
   const marks = readMarks((v as { marks?: unknown }).marks)
   return cloth && marks ? { v: 1, cloth, marks } : null
@@ -101,6 +109,13 @@ export function simplify(p: number[], slack = 2.5): number[] {
   }
   const out: number[] = []
   for (let i = 0; i < n; i++) if (keep[i]) out.push(p[i * 2]!, p[i * 2 + 1]!)
+  return out
+}
+
+/** Splits a line that is too long for one mark into marks that share their end points. */
+export function inPieces(p: number[]): number[][] {
+  const out: number[][] = []
+  for (let i = 0; i < p.length - 2; i += MAX_NUMBERS_PER_MARK - 2) out.push(p.slice(i, i + MAX_NUMBERS_PER_MARK))
   return out
 }
 

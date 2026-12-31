@@ -69,7 +69,7 @@ describe('the data API, called directly', () => {
 it('the database cuts seams exactly as the browser does', async () => {
   let seed = 7
   const rnd = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
-  const ana = await person('ana'), ben = await person('ben')
+  const [ana, ben] = [await person('ana'), await person('ben')]
   for (let round = 0; round < 6; round++) {
     const marks: Mark[] = Array.from({ length: 12 }, () => ({
       c: rnd(12), w: 1 + rnd(90), f: rnd(2) as 0 | 1, p: Array.from({ length: 2 * (2 + rnd(30)) }, () => rnd(1001)),
@@ -82,7 +82,20 @@ it('the database cuts seams exactly as the browser does', async () => {
     for (const [idx, side, edge] of [[1, 's', 'n'], [7, 'n', 's'], [3, 'e', 'w'], [5, 'w', 'e']] as [number, Side, Side][]) {
       await ben.claim(id, idx)
       expect(await ben.seams(id, idx)).toEqual([{ side, cloth: { c: 0, p: 0 }, marks: cutEdge(marks, edge) }])
-      await ben.release(id, idx)
+      await ben.saveDrawing(id, idx, across)
+      await ben.finish(id, idx)
     }
   }
+})
+
+it('the largest drawing the database accepts is finished well inside its eight second limit', async () => {
+  const ana = await person('ana')
+  const id = await ana.createQuilt({ title: 'x', recipient: 'x', message: '', cols: 3, rows: 3, name: 'Ana' })
+  await ana.claim(id, 4)
+  // 60 lines of 200 points, each stepping in and out of the strips at every edge.
+  const zigzag = Array.from({ length: 200 }, (_, i) => [[60, 60], [500, 500], [940, 940], [500, 500]][i % 4]!).flat()
+  await ana.saveDrawing(id, 4, { v: 1, cloth: { c: 0, p: 0 }, marks: Array.from({ length: 60 }, () => ({ c: 0, w: 5, f: 0 as const, p: zigzag })) })
+  const from = performance.now()
+  await ana.finish(id, 4)
+  expect(performance.now() - from).toBeLessThan(2000)
 })

@@ -17,7 +17,7 @@ import { Link, usePath } from './ui/router'
 import { SignedIn, UserProvider, useUser } from './ui/user'
 
 function Page({ path }: { path: string }) {
-  const { user, busy } = useUser()
+  const { user } = useUser()
   const [, first, second, third] = path.split('/')
   const only = path.split('/').filter(Boolean).length
   if (path === '/') return <Home />
@@ -32,12 +32,7 @@ function Page({ path }: { path: string }) {
     case 'new': return <SignedIn why="So your quilt is still here when you come back, and so nobody else can unfold it.">{u => <NewQuilt user={u} />}</SignedIn>
     case 'account': return <SignedIn why="">{u => <Account user={u} />}</SignedIn>
   }
-  if (first === 'join' && second && only === 2) return (
-    <>
-      {online && !busy && <Join code={second} user={user} />}
-      {!user && <SignedIn why="So your square is kept, and nobody else can open it.">{() => null}</SignedIn>}
-    </>
-  )
+  if (first === 'join' && second && only === 2) return online ? <Join key={second} code={second} /> : <SignedIn why="">{() => null}</SignedIn>
   if (first === 'v' && second && only === 2 && online) return <View key={second} token={second} />
   if (first === 'q' && second && only === 2) return <SignedIn why="This quilt belongs to an account.">{() => <Board key={second} id={second} />}</SignedIn>
   if (first === 'q' && second && third && /^\d{1,2}$/.test(third) && only === 3) return <SignedIn why="This square belongs to an account.">{() => <DrawSquare key={`${second}/${third}`} id={second} idx={+third} />}</SignedIn>

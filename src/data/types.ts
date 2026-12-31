@@ -25,7 +25,7 @@ export type NewQuilt = { title: string; recipient: string; message: string; cols
 
 export type Problem =
   | 'offline' | 'sign_in_first' | 'bad_login' | 'email_taken' | 'short_password' | 'bad_email' | 'slow_down' | 'link_expired'
-  | 'too_many_quilts' | 'no_such_invite' | 'already_unfolded' | 'quilt_full' | 'not_a_member' | 'finish_first'
+  | 'too_many_quilts' | 'no_such_invite' | 'already_unfolded' | 'quilt_full' | 'not_a_member' | 'finish_first' | 'gave_back_twice'
   | 'square_taken' | 'not_your_square' | 'empty_square' | 'not_yours_to_unfold' | 'nothing_to_unfold'
   | 'not_finished' | 'not_yours_to_change' | 'not_found' | 'unknown'
 
@@ -35,6 +35,9 @@ export class Refused extends Error {
     this.name = 'Refused'
   }
 }
+
+/** A request for every drawing on a quilt, and what came back, as they were sent. */
+export type Peek = { request: string; status: number; rows: { idx: number; art: Art }[] }
 
 /** Everything the screens ask of the backend. Every call either resolves or throws `Refused`. */
 export interface Backend {
@@ -62,6 +65,8 @@ export interface Backend {
 
   /** Asks for every drawing on a quilt and returns the ones that were handed over. */
   drawings(id: string): Promise<{ idx: number; art: Art }[]>
+  /** The same question, with the request and the answer kept so they can be shown. */
+  peek(id: string): Promise<Peek>
   unfold(id: string, withGaps: boolean): Promise<void>
   hide(id: string, idx: number, hidden: boolean): Promise<void>
   view(token: string): Promise<Finished>

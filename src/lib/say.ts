@@ -15,6 +15,7 @@ const WORDS: Record<Problem, string> = {
   quilt_full: 'This quilt already has 40 people, which is the most it can hold.',
   not_a_member: 'You are not part of this quilt. Open the invitation link to join.',
   finish_first: 'You already have a square in hand. Finish it or give it back first.',
+  gave_back_twice: 'You have given back two squares on this quilt, so you cannot take another one.',
   square_taken: 'Somebody just took that square. Pick another one.',
   not_your_square: 'This square is not in your hands any more. Go back to the quilt to see who has it.',
   empty_square: 'There is nothing on this square yet. Draw something first.',

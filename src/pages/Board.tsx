@@ -1,27 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { backend } from '../data'
-import type { Finished, Quilt, Square } from '../data/types'
+import type { Finished, Peek, Quilt, Square } from '../data/types'
 import type { Art } from '../lib/art'
 import { problem as problemOf, say } from '../lib/say'
 import type { Seam } from '../lib/seams'
 import { Ask, CopyLink, Heading, Problem, Waiting } from '../ui/bits'
 import { Editor } from '../ui/Editor'
+import { useNews } from '../ui/news'
 import { Folded, Patch } from '../ui/Patch'
 import { QuiltFrame } from '../ui/QuiltGrid'
 import { Link, go } from '../ui/router'
 import { FinishedQuilt } from './View'
-
-const CHECK_EVERY = 10_000
-const STOP_AFTER = 10 * 60_000
 
 export function Board({ id }: { id: string }) {
   const [quilt, setQuilt] = useState<Quilt | null>(null)
   const [art, setArt] = useState<Map<number, Art>>(new Map())
   const [problem, setProblem] = useState('')
   const [broken, setBroken] = useState('')
-  const [peek, setPeek] = useState<{ got: number; of: number } | null>(null)
+  const [peek, setPeek] = useState<Peek | null>(null)
   const [ask, setAsk] = useState<'unfold' | 'delete' | Square | null>(null)
-  const [justUnfolded, setJustUnfolded] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -32,18 +29,7 @@ export function Board({ id }: { id: string }) {
   }, [id])
   useEffect(() => { void load() }, [load])
 
-  // Looks for news while the page is in view, and stops after ten minutes so an
-  // open tab does not keep the database awake all night.
-  const status = quilt?.status
-  useEffect(() => {
-    if (status !== 'open') return
-    let since = Date.now()
-    const look = () => { if (!document.hidden && Date.now() - since < STOP_AFTER) void load() }
-    const back = () => { if (!document.hidden) { since = Date.now(); void load() } }
-    const t = setInterval(look, CHECK_EVERY)
-    document.addEventListener('visibilitychange', back)
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', back) }
-  }, [status, load])
+  useNews(quilt?.status === 'open', () => void load())
 
   const act = async (work: () => Promise<void>) => {
     setProblem('')
@@ -71,7 +57,7 @@ export function Board({ id }: { id: string }) {
     }
     const hideable = quilt.squares.filter(s => s.state === 'done')
     return (
-      <FinishedQuilt quilt={finished} startOpen={!justUnfolded} actions={remove}>
+      <FinishedQuilt quilt={finished} play actions={remove}>
         <div className="no-print">
           <CopyLink label={`Link for ${quilt.recipient}. Anyone who has it can see the quilt, without an account.`} url={`${location.origin}/v/${quilt.viewToken}`} />
           {quilt.mine && (
@@ -103,8 +89,14 @@ export function Board({ id }: { id: string }) {
         <CopyLink label="Invitation link. Send it to everyone who should draw." url={`${location.origin}/join/${quilt.inviteCode}`} />
         <p className="small">On this quilt: {quilt.members.join(', ')}.</p>
         <div className="peek">
-          <button className="second" onClick={() => act(async () => { const d = await (await backend()).drawings(id); setPeek({ got: d.length, of: total }) })}>Try to peek</button>
-          {peek && <p role="status">You asked for all {peek.of} squares. You were handed {peek.got === 0 ? 'none' : peek.got === 1 ? 'one: your own' : `${peek.got}: your own`}. {quilt.mine ? 'Starting the quilt does not get you a look either.' : 'Nobody gets the rest before the unfolding.'}</p>}
+          <button className="second" onClick={() => act(async () => setPeek(await (await backend()).peek(id)))}>Try to peek</button>
+          {peek && <>
+            <p role="status">You asked for all {total} squares. You were handed {peek.rows.length === 0 ? 'none' : peek.rows.length === 1 ? 'one: your own' : `${peek.rows.length}: your own`}. {quilt.mine ? 'Starting the quilt does not get you a look either.' : 'Nobody gets the rest before the unfolding.'}</p>
+            <dl className="sent">
+              <dt>What was asked</dt><dd><code>{peek.request}</code></dd>
+              <dt>What came back ({peek.status}, {peek.rows.length} {peek.rows.length === 1 ? 'row' : 'rows'})</dt><dd><code>{answer(peek)}</code></dd>
+            </dl>
+          </>}
         </div>
         {quilt.mine && (
           <div className="row">
@@ -135,7 +127,7 @@ export function Board({ id }: { id: string }) {
       </div>
 
       <Ask open={ask === 'unfold'} title={done < total ? `${total - done} ${total - done === 1 ? 'square is' : 'squares are'} not finished` : 'Unfold the quilt?'} yes="Unfold it now" onClose={() => setAsk(null)}
-        onYes={() => act(async () => { await (await backend()).unfold(id, done < total); setJustUnfolded(true); await load() })}>
+        onYes={() => act(async () => { await (await backend()).unfold(id, done < total); await load() })}>
         <p>{done < total ? 'They will stay plain cloth. ' : ''}After this nobody can draw any more, and everyone on the quilt sees the whole picture.</p>
       </Ask>
       <Ask open={typeof ask === 'object' && ask !== null} title="Free up this square?" yes="Free it up" danger onClose={() => setAsk(null)}
@@ -145,6 +137,11 @@ export function Board({ id }: { id: string }) {
       {removeAsk}
     </section>
   )
+}
+
+const answer = ({ rows }: Peek) => {
+  const all = JSON.stringify(rows)
+  return all.length > 170 ? `${all.slice(0, 170)}… ${(all.length - 170).toLocaleString('en-US')} more characters` : all
 }
 
 export function DrawSquare({ id, idx }: { id: string; idx: number }) {
@@ -166,6 +163,12 @@ export function DrawSquare({ id, idx }: { id: string; idx: number }) {
     }).catch(e => setProblem(say(e)))
   }
   useEffect(load, [id, idx])
+
+  // A neighbour may finish while this square is being drawn. Only the strips are
+  // taken over; the drawing in hand is left alone. A failed look tries again later.
+  useNews(loaded !== null, () => {
+    backend().then(b => b.seams(id, idx)).then(seams => setLoaded(l => l && (JSON.stringify(l.seams) === JSON.stringify(seams) ? l : { ...l, seams })), () => {})
+  })
 
   /** Sends the newest drawing, one save at a time, and tries again after a failure. */
   const flush = useCallback(async (): Promise<void> => {
@@ -223,7 +226,7 @@ export function DrawSquare({ id, idx }: { id: string; idx: number }) {
       <Ask open={asking} title="Give this square back?" yes="Give it back" danger onClose={() => setAsking(false)} onYes={async () => {
         clearTimeout(timer.current); waiting.current = null
         try { await (await backend()).release(id, idx); go(`/q/${id}`, true) } catch (e) { setProblem(say(e)) }
-      }}><p>What you drew on it is thrown away, and somebody else can take it.</p></Ask>
+      }}><p>What you drew on it is thrown away, and somebody else can take it.{loaded.seams.length > 0 && ' You can do this twice on a quilt. After that you cannot take another square, because each one shows you an edge.'}</p></Ask>
     </section>
   )
 }

@@ -22,7 +22,7 @@ export function Device() {
   const again = <button className="quiet" onClick={() => setAsking(true)}>Start over</button>
   const ask = <Ask open={asking} title="Start over?" yes="Throw this quilt away" danger onClose={() => setAsking(false)} onYes={() => { setDrawing(false); keep(null) }}><p>The {next === 1 ? 'square' : `${next} squares`} drawn so far will be gone for good.</p></Ask>
 
-  if (quilt.unfolded) return <FinishedQuilt quilt={deviceFinished(quilt)} actions={again} startOpen={false}>{ask}</FinishedQuilt>
+  if (quilt.unfolded) return <FinishedQuilt quilt={deviceFinished(quilt)} actions={again}>{ask}</FinishedQuilt>
 
   if (next === total) return (
     <section className="page narrow center">

@@ -25,7 +25,14 @@ export const Privacy = () => (
     <h2>What is not here</h2>
     <p>No advertising, no visitor tracking, and nothing is sold or given to anyone for marketing. Your browser keeps what it needs to stay signed in. The app and its database run on Amazon Web Services in the United States, which keeps ordinary technical logs, such as internet addresses, for a limited time.</p>
     <h2>Deleting</h2>
-    <p>“Erase my drawings and quilts” on <Link href="/account">your account page</Link> works at once. To have the sign-in itself removed, open a request on <a href={`${REPO}/issues`}>the project page</a>. That page is public, so leave your email address out of it.</p>
+    <p>“Erase my drawings and quilts” on <Link href="/account">your account page</Link> works at once. What stays is your sign-in, and a count, without a name, of how many squares you gave back on quilts that still exist.</p>
+    <p>To have the sign-in and that count removed as well:</p>
+    <ol>
+      <li>press “Erase my drawings and quilts”;</li>
+      <li>copy the account reference from <Link href="/account">your account page</Link>;</li>
+      <li>open a request on <a href={`${REPO}/issues`}>the project page</a> and quote the reference. That page is public, so leave your name and email address out of it.</li>
+    </ol>
+    <p>Only accounts that have been erased first are removed, so nobody can have yours deleted by quoting its reference.</p>
     <h2>How long things are kept</h2>
     <p>Shared quilts stay until somebody deletes them or the app is taken down. The site speaks to its database over an encrypted connection. No system is perfectly secure, so keep secrets off a quilt. If the law requires it, stored information may have to be handed to a court or an authority.</p>
     <h2>Children</h2>

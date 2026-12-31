@@ -16,7 +16,7 @@ create function private.points_ok(p jsonb) returns boolean
 language sql immutable set search_path = '' as $$
   select case
     when jsonb_typeof(p) is distinct from 'array' then false
-    when jsonb_array_length(p) < 4 or jsonb_array_length(p) > 4000 or jsonb_array_length(p) % 2 <> 0 then false
+    when jsonb_array_length(p) < 4 or jsonb_array_length(p) > 400 or jsonb_array_length(p) % 2 <> 0 then false
     else not exists (
       select 1 from jsonb_array_elements(p) e
       where case when jsonb_typeof(e) = 'number' and e #>> '{}' ~ '^[0-9]{1,4}$'
@@ -31,6 +31,8 @@ language sql immutable set search_path = '' as $$
 $$;
 
 -- The shape of a drawing: {"v":1,"cloth":{"c":0-11,"p":0-5},"marks":[{"c","w","f","p"}]}
+-- Nothing else may ride along: an unknown key anywhere refuses the whole drawing.
+-- A line holds at most 200 points, which keeps cutting its seams quick.
 create function private.art_ok(a jsonb) returns boolean
 language plpgsql immutable set search_path = '' as $$
 declare
@@ -38,12 +40,15 @@ declare
   total int := 0;
 begin
   if jsonb_typeof(a) is distinct from 'object' or octet_length(a::text) > 200000 then return false; end if;
+  if (a - '{v,cloth,marks}'::text[]) <> '{}'::jsonb then return false; end if;
   if a -> 'v' is distinct from '1'::jsonb then return false; end if;
   if jsonb_typeof(a -> 'cloth') is distinct from 'object' then return false; end if;
+  if ((a -> 'cloth') - '{c,p}'::text[]) <> '{}'::jsonb then return false; end if;
   if not private.small_int(a -> 'cloth' -> 'c', 0, 11) or not private.small_int(a -> 'cloth' -> 'p', 0, 5) then return false; end if;
   if jsonb_typeof(a -> 'marks') is distinct from 'array' or jsonb_array_length(a -> 'marks') > 400 then return false; end if;
   for m in select value from jsonb_array_elements(a -> 'marks') loop
     if jsonb_typeof(m) is distinct from 'object' then return false; end if;
+    if (m - '{c,w,f,p}'::text[]) <> '{}'::jsonb then return false; end if;
     if not private.small_int(m -> 'c', 0, 11) or not private.small_int(m -> 'w', 1, 90) or not private.small_int(m -> 'f', 0, 1) then return false; end if;
     if not private.points_ok(m -> 'p') then return false; end if;
     total := total + jsonb_array_length(m -> 'p');
@@ -98,6 +103,10 @@ create table public.drawings (
   idx      smallint not null,
   maker_id text not null references auth."user"(id) on delete cascade,
   art      jsonb not null check (private.art_ok(art)),
+  -- False once the square is finished. It sits on the same row as the drawing so
+  -- that a save still under way when the square is finished is checked against it
+  -- and refused, not slipped in behind the seams that were just cut.
+  editable boolean not null default true,
   primary key (quilt_id, idx),
   foreign key (quilt_id, idx) references public.squares(quilt_id, idx) on delete cascade
 );
@@ -115,6 +124,17 @@ create table public.seams (
   primary key (quilt_id, for_idx, side),
   foreign key (quilt_id, for_idx) references public.squares(quilt_id, idx) on delete cascade
 );
+
+-- How many squares a person took, saw an edge on, and gave back. Not served to
+-- anybody. It outlives erase_my_work, or erasing would start the count again.
+create table private.returns (
+  quilt_id uuid not null references public.quilts(id) on delete cascade,
+  user_id  text not null references auth."user"(id) on delete cascade,
+  given_back smallint not null,
+  primary key (quilt_id, user_id)
+);
+create index returns_user_idx on private.returns (user_id);
+alter table private.returns enable row level security;
 
 -- ---------------------------------------------------------------------------
 -- Who may read what
@@ -164,6 +184,7 @@ create policy "read all drawings after the unfolding" on public.drawings for sel
 create policy "draw on a square you hold" on public.drawings for update to authenticated
   using (
     maker_id = (select auth.uid())
+    and editable
     and exists (
       select 1 from public.squares s join public.quilts q on q.id = s.quilt_id
       where s.quilt_id = drawings.quilt_id and s.idx = drawings.idx
@@ -187,21 +208,23 @@ grant update (art) on public.drawings to authenticated;
 
 -- Keeps the part of each mark that lies within 120 units of one edge of the
 -- 1000 x 1000 square. src/lib/seams.ts does the same for one-device quilts, and
--- tests/backend/seams.test.ts holds the two to the same answers.
+-- tests/backend/amplify.test.ts holds the two to the same answers.
 create function private.cut_edge(marks jsonb, edge text) returns jsonb
 language plpgsql immutable set search_path = '' as $$
 declare
-  depth constant int := 120;
-  result jsonb := '[]'::jsonb;
+  -- How far inside the strip a point lies is kx * x + ky * y + k; below zero is outside.
+  kx constant int := case edge when 'w' then -1 when 'e' then 1 else 0 end;
+  ky constant int := case edge when 'n' then -1 when 's' then 1 else 0 end;
+  k constant int := case when edge in ('n', 'w') then 120 else 120 - 1000 end;
+  cut jsonb[] := '{}';
   m jsonb;
   pts int[];
   run int[];
+  r int;
   n int;
-  i int;
   closed boolean;
   a_x int; a_y int; b_x int; b_y int;
   da int; db int;
-  cx int; cy int;
   t double precision;
 begin
   for m in select value from jsonb_array_elements(marks) loop
@@ -209,34 +232,36 @@ begin
       from jsonb_array_elements_text(m -> 'p') with ordinality as x(e, o);
     n := array_length(pts, 1) / 2;
     closed := (m ->> 'f') = '1';
+    if closed then pts := pts || pts[1:2]; n := n + 1; end if;
     run := '{}';
-    for i in 1 .. (case when closed then n else n - 1 end) loop
-      a_x := pts[i * 2 - 1]; a_y := pts[i * 2];
-      if i = n then b_x := pts[1]; b_y := pts[2];
-      else b_x := pts[i * 2 + 1]; b_y := pts[i * 2 + 2]; end if;
-      da := case edge when 'n' then depth - a_y when 's' then a_y - (1000 - depth) when 'w' then depth - a_x else a_x - (1000 - depth) end;
-      db := case edge when 'n' then depth - b_y when 's' then b_y - (1000 - depth) when 'w' then depth - b_x else b_x - (1000 - depth) end;
-      if da >= 0 and (closed or array_length(run, 1) is null) then run := run || a_x || a_y; end if;
+    r := 0;
+    b_x := pts[1]; b_y := pts[2];
+    db := kx * b_x + ky * b_y + k;
+    for i in 2 .. n loop
+      a_x := b_x; a_y := b_y; da := db;
+      b_x := pts[i * 2 - 1]; b_y := pts[i * 2];
+      db := kx * b_x + ky * b_y + k;
+      continue when da < 0 and db < 0;
+      if da >= 0 and (closed or r = 0) then run[r + 1] := a_x; run[r + 2] := a_y; r := r + 2; end if;
       if (da >= 0) <> (db >= 0) then
         t := da::double precision / (da - db)::double precision;
-        cx := floor(a_x + (b_x - a_x) * t + 0.5)::int;
-        cy := floor(a_y + (b_y - a_y) * t + 0.5)::int;
-        run := run || cx || cy;
+        run[r + 1] := floor(a_x + (b_x - a_x) * t + 0.5)::int;
+        run[r + 2] := floor(a_y + (b_y - a_y) * t + 0.5)::int;
+        r := r + 2;
       end if;
       if not closed then
         if db >= 0 then
-          run := run || b_x || b_y;
-        elsif array_length(run, 1) is not null then
-          if array_length(run, 1) >= 4 then
-            result := result || jsonb_build_array(jsonb_build_object('c', m -> 'c', 'w', m -> 'w', 'f', 0, 'p', to_jsonb(run)));
-          end if;
+          run[r + 1] := b_x; run[r + 2] := b_y; r := r + 2;
+        else
+          if r >= 4 then cut := cut || jsonb_build_object('c', m -> 'c', 'w', m -> 'w', 'f', 0, 'p', to_jsonb(run)); end if;
           run := '{}';
+          r := 0;
         end if;
       end if;
     end loop;
-    if array_length(run, 1) >= (case when closed then 6 else 4 end) then
-      result := result || jsonb_build_array(jsonb_build_object('c', m -> 'c', 'w', m -> 'w', 'f', case when closed then 1 else 0 end, 'p', to_jsonb(run)));
+    if r >= (case when closed then 6 else 4 end) then
+      cut := cut || jsonb_build_object('c', m -> 'c', 'w', m -> 'w', 'f', case when closed then 1 else 0 end, 'p', to_jsonb(run));
     end if;
   end loop;
-  return result;
+  return to_jsonb(cut);
 end $$;

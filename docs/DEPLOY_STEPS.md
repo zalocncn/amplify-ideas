@@ -26,9 +26,13 @@ aws amplifygen3 app get --app slipstitch-quilt
 2. Preview: `aws amplifygen3 deploy`. The first one creates the app, its roles, the database and the sign-in service, and applies `migrations/`. It can stay `Queued` for up to an hour.
 3. Read the end of the output: the backend is `READY`, three things are listed (a `Visit:` address, the branch, the migrations applied), and there is no `Warning:` from the security lint.
 4. Test the preview address:
-   `npm run test:browser -- --url <Visit address>`. All five checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
+   `npm run test:browser -- --url <Visit address>`. All nine checks should pass. It leaves a few test accounts at example.com behind in the preview database. The password email is not part of it there, so ask for one by hand with a real address.
 5. Production, after the account owner says yes: `aws amplifygen3 deploy -e production`. It gets its own empty database.
 6. Open the production address in a private window and make one quilt with two accounts.
+7. Fill it with the two made-up demo quilts. `aws amplifygen3 backend info --env production` prints the backend address and the publishable key, both public values:
+   `npm run demo -- --backend <backend address> --key <publishable key> --site <Visit address>`
+   It prints an invitation link (five finished squares, a free one beside each) and the link of a finished quilt. It writes the made-up organizer's sign-in to `.secrets/demo.json`, which is not committed: keep that file.
+   When visitors have taken most of the free squares, `npm run demo -- --free` deletes the visitors' drawings on that quilt and frees their squares.
 
 Later changes: commit, then repeat 2 to 6. To deploy on every push instead: `aws amplifygen3 app edit --git . --git-branch main`.
 
@@ -50,7 +54,17 @@ Going over a Basic limit stops things. It does not start a bill. Money would onl
 - **logs.** Amplify writes logs to CloudWatch, which bills separately. The first 5 GB a month are free, and this app writes far less. A budget alert at $1 in the Billing console catches surprises;
 - adding other AWS services, such as a custom domain bought through AWS. This app adds none.
 
-**Pausing.** On Basic, a backend that nobody uses for 7 days is paused and stays paused. The start page, the example and one-device quilts go on working, but shared quilts do not open. To wake it: `aws amplifygen3 backend resume --app slipstitch-quilt`, then wait until `app get` shows `READY`. Opening any shared quilt at least twice a week keeps it from pausing.
+**Pausing.** On Basic, a backend that nobody uses for 7 days is paused and stays paused. The start page, the example and one-device quilts go on working, but shared quilts do not open. To wake it: `aws amplifygen3 backend resume --app slipstitch-quilt`, then wait until `app get` shows `READY`. 
+
+**Keeping it up through judging (January 16 to February 12, 2027).** Two things pause a Basic backend: seven unused days, and using up the 100 BCU-hours of a month. The second is worse, because `resume` is refused until the 1st of the next month. The hours of all branches count together, preview included. How much an idle backend uses is not known until it is measured:
+
+1. After the first preview deploy, note the reading: `aws amplifygen3 branch get --env preview --name source-upload`, line `BCU-hours this month`. `aws amplifygen3 app get --app slipstitch-quilt` shows the backend's total. Readings lag by about an hour.
+2. Leave the preview alone for 24 hours. No open tabs, no tests.
+3. Wait one more hour, read both again and write down the difference. It has to stay well under 3 a day (100 hours over 31 days is 3.2), with room left for visitors.
+4. If it is more than 1 a day, find out why before going on: `aws amplifygen3 logs get -e preview` shows who is calling.
+5. Before January 16, delete the preview branch and its data: `aws amplifygen3 branch delete --env preview --name source-upload`. It asks first. A later preview deploy makes a new, empty one.
+6. From the production deploy to the end of judging, load the finished demo quilt's `/v/` link once a day **in a real browser**. A plain download of the page does not reach the database, because the page asks for the quilt from the browser. One load a day is enough, and more would only spend hours.
+7. Read `BCU-hours this month` for production once a week. Above 60 before the 20th, stop anything automatic except the daily load.
 
 ## D. Without the backend
 
@@ -63,6 +77,15 @@ cd dist && zip -r ../slipstitch.zip . && cd ..
 
 In the Amplify console choose classic Amplify Hosting, "Deploy without Git", and upload `slipstitch.zip`. Under "Rewrites and redirects" add a rule for single-page apps that answers unknown paths with `/index.html` (200).
 
-## E. Taking it down
+## E. Removing somebody's sign-in
+
+People erase their own work on the account page, then ask for the rest with an account reference, the first 8 characters of their id.
+
+1. Find it, and check that nothing is left on it:
+   `aws amplifygen3 db query --env production "select u.id, count(m.quilt_id) as quilts from auth.\"user\" u left join public.members m on m.user_id = u.id where left(u.id, 8) = 'REFERENCE' group by u.id"`
+2. Exactly one row with `0` quilts: `aws amplifygen3 backend user delete --env production --id <id>`. It cannot be undone.
+3. Anything else: answer that the account has to be erased first. References can be seen by people on the same quilt, so this check is what stops one person from deleting another.
+
+## F. Taking it down
 
 `aws amplifygen3 app delete --app slipstitch-quilt` deletes the site, the database and every quilt in it. It cannot be undone.

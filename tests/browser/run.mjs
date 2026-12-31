@@ -37,8 +37,8 @@ const faults = []
 let passed = 0
 const step = async (name, work) => { await work(); passed++; console.log(`ok   ${name}`) }
 
-const open = async (options = {}) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, ...options })
+const open = async (options = {}, within) => {
+  const context = within ?? await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, ...options })
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
   page.on('console', m => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) faults.push(m.text()) })
@@ -54,6 +54,21 @@ const drag = async (page, points) => {
   await page.mouse.down()
   for (const p of points.slice(1)) await page.mouse.move(...to(p), { steps: 6 })
   await page.mouse.up()
+}
+const signUp = async (page, name, email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@example.com`) => {
+  await page.getByLabel('Your name, as the others know you').fill(name)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(randomUUID())
+  await button(page, 'Create account').click()
+}
+/** A second person. The stand-in keeps its data in one browser, so there they share it and only the page is new. */
+const another = async page => {
+  if (real) return open()
+  const other = await open({}, page.context())
+  await other.goto(`${url}/account`)
+  await button(other, 'Sign out').click()
+  await other.getByRole('link', { name: 'Sign in' }).waitFor()
+  return other
 }
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const noSidewaysScroll = async (page, name) =>
@@ -145,6 +160,109 @@ try {
     await page.context().close()
   })
 
+  await step('a second finger is not a drawing: a pinch leaves nothing on the cloth', async () => {
+    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true })
+    await page.goto(`${url}/device`)
+    await page.getByLabel('Who is it for?').fill('Rosa')
+    await button(page, 'Start').click()
+    await page.getByLabel('Your name').fill('Ana')
+    await button(page, 'I have it, show me my square').click()
+    await page.locator('.canvas').scrollIntoViewIfNeeded()
+    const box = await page.locator('.canvas').boundingBox()
+    const at = (x, y, id) => ({ x: box.x + box.width * x, y: box.y + box.height * y, id })
+    const hands = await page.context().newCDPSession(page)
+    const touch = (type, ...touchPoints) => hands.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const lines = () => page.locator('.canvas g[clip-path="url(#square)"] path[d*="M"]').count()
+
+    await touch('touchStart', at(0.4, 0.4, 1))
+    await touch('touchMove', at(0.42, 0.42, 1))
+    await touch('touchStart', at(0.42, 0.42, 1), at(0.6, 0.6, 2))
+    for (let i = 1; i < 6; i++) await touch('touchMove', at(0.42 - i * 0.02, 0.42, 1), at(0.6 + i * 0.02, 0.6, 2))
+    await touch('touchEnd')
+    assert.equal(await lines(), 0)
+    assert.ok(await button(page, 'Undo').isDisabled())
+
+    await touch('touchStart', at(0.3, 0.5, 3))
+    for (let i = 1; i < 6; i++) await touch('touchMove', at(0.3 + i * 0.05, 0.5 + (i % 2) * 0.05, 3))
+    await touch('touchEnd')
+    assert.equal(await lines(), 1, 'one finger still draws')
+    await page.context().close()
+  })
+
+  await step('an invitation that does not open shows one message and no sign-up form', async () => {
+    const page = await open()
+    if (real) await page.route(/\/rest\//, route => route.abort())
+    await page.goto(`${url}/join/${'0'.repeat(24)}`)
+    await page.getByRole('heading', { name: 'This invitation did not open' }).waitFor()
+    assert.equal(await page.getByRole('alert').count(), 1)
+    assert.equal(await page.locator('form').count(), 0)
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1)
+    await shot(page, '1280-no-invite')
+    await page.context().close()
+  })
+
+  await step('a strip appears while the neighbour is still drawing, and both see the quilt turn over', async () => {
+    const ana = await open()
+    await ana.goto(`${url}/new`)
+    await signUp(ana, 'Ana')
+    await ana.getByLabel(/^Who is it for/).fill('Rosa')
+    await ana.getByLabel(/^Name of the quilt/).fill('At the same time')
+    await ana.getByText('4 squares').click()
+    await button(ana, 'Make the quilt').click()
+    const invite = await ana.getByLabel(/^Invitation link/).inputValue()
+    const ben = await another(ana)
+    await ben.goto(invite)
+    await signUp(ben, 'Ben')
+    await button(ben, 'Join the quilt').click()
+    await button(ben, 'Row 1, square 2: take this square').click()
+    await ben.getByRole('heading', { name: 'Your square' }).waitFor()
+    await drag(ben, [[500, 200], [700, 500], [600, 800]])
+    assert.equal(await ben.locator('[data-seam]').count(), 0)
+
+    await button(ana, 'Row 1, square 1: take this square').click()
+    await ana.getByRole('heading', { name: 'Your square' }).waitFor()
+    await drag(ana, [[200, 700], [600, 300], [1000, 420]])
+    await button(ana, 'Finish and fold it').click()
+    await ana.getByText('1 of 4 squares done').waitFor()
+
+    // Ben touches nothing.
+    await ben.locator('[data-seam="w"]').waitFor({ state: 'attached' })
+    await ben.locator('[data-thread="loose"]').waitFor()
+    assert.equal(await ben.locator('.canvas g[clip-path="url(#square)"] path[d*="M"]').count(), 1, 'the drawing in hand is left alone')
+    await drag(ben, [[0, 420], [400, 600]])
+    await ben.locator('[data-thread="caught"]').waitFor()
+    await button(ben, 'Finish and fold it').click()
+    await ben.getByText('2 of 4 squares done').waitFor()
+
+    await ana.getByText('2 of 4 squares done').waitFor()
+    await button(ana, 'Unfold the quilt').click()
+    await button(ana, 'Unfold it now').click()
+    for (const page of [ana, ben]) {
+      await page.locator('.turn:not(.turned)').first().waitFor()
+      await page.locator('.turned').first().waitFor()
+      await page.getByText('Drawn by Ana, Ben.').waitFor()
+    }
+    await button(ana, 'Delete this quilt').click()
+    await button(ana, 'Delete it for everyone').click()
+    await ana.getByText('No quilts yet').waitFor()
+    await ben.context().close()
+    if (real) await ana.context().close()
+  })
+
+  await step('the account page shows the reference the privacy page asks for', async () => {
+    const page = await open()
+    await page.goto(`${url}/privacy`)
+    const asked = await page.getByRole('listitem').filter({ hasText: 'account reference' }).innerText()
+    assert.match(asked, /copy the account reference from your account page/)
+    await page.goto(`${url}/account`)
+    await button(page, 'Create an account').click()
+    await signUp(page, 'Kay')
+    await page.getByText('account reference').waitFor()
+    assert.match(await page.locator('.reference').innerText(), /^[A-Za-z0-9]{8}$/)
+    await shot(page, '1280-account')
+    await page.context().close()
+  })
+
   await step('two accounts and a recipient: invite, draw blind, fail to peek, unfold, view the link', async () => {
     const page = await open()
     const tag = randomUUID().slice(0, 8)
@@ -195,6 +313,8 @@ try {
     await page.getByRole('heading', { name: 'Things Rosa will miss' }).waitFor()
     await button(page, 'Try to peek').click()
     await page.getByText('You asked for all 4 squares. You were handed none.').waitFor()
+    await page.getByText(/^GET \/rest\/drawings\?select=idx,art&quilt_id=eq\./).waitFor()
+    await page.getByText('What came back (200, 0 rows)').waitFor()
     await shot(page, '1280-board')
     await page.setViewportSize({ width: 390, height: 844 })
     await noSidewaysScroll(page, 'the board')
@@ -209,6 +329,8 @@ try {
     await page.getByText('2 of 4 squares done').waitFor()
     await button(page, 'Try to peek').click()
     await page.getByText('You were handed one: your own.').waitFor()
+    await page.getByText('What came back (200, 1 row)').waitFor()
+    await shot(page, '1280-peek')
     assert.equal(await button(page, 'Unfold the quilt').count(), 0, 'only the organizer can unfold')
     await signOut()
 
@@ -219,7 +341,6 @@ try {
     await page.getByRole('heading', { name: '2 squares are not finished' }).waitFor()
     await shot(page, '1280-ask')
     await button(page, 'Unfold it now').click()
-    await button(page, 'Unfold it').click()
     await page.getByText('Drawn by Ana, Ben.').waitFor()
     await page.waitForTimeout(1500)
     await shot(page, '1280-finished')
@@ -332,7 +453,7 @@ try {
     await page.context().close()
   })
 
-  const unexpected = faults.filter(f => !/ERR_INTERNET_DISCONNECTED/.test(f))
+  const unexpected = faults.filter(f => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(f))
   assert.deepEqual(unexpected, [], 'the browser console stays clean')
   console.log(`\n${passed} browser checks passed${real ? ` against ${url}` : ''}, no console errors`)
 } finally {

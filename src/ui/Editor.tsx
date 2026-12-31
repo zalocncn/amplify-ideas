@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { CLOTHS, MAX_MARKS, MAX_NUMBERS, PATTERNS, SIZE, WIDTHS, clamp, pathOf, simplify, type Art, type Mark } from '../lib/art'
+import { CLOTHS, MAX_MARKS, MAX_NUMBERS, PATTERNS, SIZE, WIDTHS, clamp, inPieces, pathOf, simplify, type Art, type Mark } from '../lib/art'
 import { threads, type Seam, type Side } from '../lib/seams'
 import { STAMPS, press } from '../lib/stamps'
 import { ClothFill, Marks, Stitches } from './Patch'
@@ -33,6 +33,8 @@ export function Editor({ start, seams, onChange }: { start: Art; seams: Seam[]; 
   const svg = useRef<SVGSVGElement>(null)
   const live = useRef<SVGPathElement>(null)
   const line = useRef<number[] | null>(null)
+  /** The finger, pen or mouse that is drawing. Any other one is ignored until it lifts. */
+  const hand = useRef<number | null>(null)
 
   const change = (next: Art) => {
     if (next.marks.length > MAX_MARKS || numbers(next.marks) > MAX_NUMBERS) { setFull(true); return }
@@ -60,9 +62,7 @@ export function Editor({ start, seams, onChange }: { start: Art; seams: Seam[]; 
     showLine()
     if (!p) return
     if (p.length === 2) p.push(clamp(p[0]! + 1), p[1]!)
-    const marks: Mark[] = []
-    const slim = simplify(p)
-    for (let i = 0; i < slim.length - 2; i += 1998) marks.push({ c: colour, w: width, f: 0, p: slim.slice(i, i + 2000) })
+    const marks = inPieces(simplify(p)).map((piece): Mark => ({ c: colour, w: width, f: 0, p: piece }))
     if (marks.length) change({ ...art, marks: [...art.marks, ...marks] })
   }
   const putStamp = (x: number, y: number) => change({ ...art, marks: [...art.marks, ...press(stamp, x, y, size, turn, colour)] })
@@ -78,21 +78,34 @@ export function Editor({ start, seams, onChange }: { start: Art; seams: Seam[]; 
   const down = (e: PointerEvent) => {
     if (e.button || tool === 'cloth') return
     e.preventDefault()
+    if (hand.current !== null) {
+      // A second finger means a pinch or a resting palm, not a drawing.
+      line.current = null
+      showLine()
+      return
+    }
+    hand.current = e.pointerId
+    svg.current!.setPointerCapture(e.pointerId)
     svg.current!.focus({ preventScroll: true })
     setByKey(false)
     const [x, y] = at(e)
     if (tool === 'stamp') return putStamp(x, y)
-    svg.current!.setPointerCapture(e.pointerId)
     line.current = [x, y]
   }
   const move = (e: PointerEvent) => {
-    if (!line.current || byKey) return
+    if (e.pointerId !== hand.current || !line.current || byKey) return
     for (const c of e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) {
       const [x, y] = at(c)
       const p = line.current
       if (Math.hypot(x - p[p.length - 2]!, y - p[p.length - 1]!) >= 3) p.push(x, y)
     }
     showLine()
+  }
+
+  const up = (e: PointerEvent) => {
+    if (e.pointerId !== hand.current) return
+    hand.current = null
+    endLine()
   }
 
   const keys = (e: KeyboardEvent) => {
@@ -133,7 +146,7 @@ export function Editor({ start, seams, onChange }: { start: Art; seams: Seam[]; 
         <svg
           ref={svg} className={`canvas ${tool}`} viewBox={`${-MARGIN} ${-MARGIN} ${SIZE + MARGIN * 2} ${SIZE + MARGIN * 2}`}
           tabIndex={0} role="application" aria-label="Your square. Arrow keys move the needle. Space starts and ends a line, or places a shape." aria-describedby="threads"
-          onPointerDown={down} onPointerMove={move} onPointerUp={endLine} onPointerCancel={endLine} onKeyDown={keys}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys}
         >
           <defs>
             <clipPath id="square"><rect width={SIZE} height={SIZE} /></clipPath>

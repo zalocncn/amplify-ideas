@@ -11,10 +11,13 @@ export function QuiltFrame({ cols, rows, children, label }: { cols: number; rows
   )
 }
 
+/** Everybody who drew, once each. */
+export const makersOf = (quilt: Finished) => [...new Set(quilt.squares.map(s => s.maker).filter(Boolean))].join(', ')
+
 /** The whole quilt, folded or open. Squares turn over one after another. */
 export function UnfoldingQuilt({ quilt, open, onSquare, names = false }: { quilt: Finished; open: boolean; onSquare?: (idx: number) => void; names?: boolean }) {
   const total = quilt.cols * quilt.rows
-  const makers = quilt.squares.map(s => s.maker).filter(Boolean).join(', ')
+  const makers = makersOf(quilt)
   return (
     <div className="quilt-wrap" role="img" aria-label={open ? `${quilt.title}: ${quilt.squares.length} squares, drawn by ${makers}` : `A folded quilt of ${total} squares`}>
       <QuiltFrame cols={quilt.cols} rows={quilt.rows}>
@@ -70,7 +73,7 @@ export async function savePicture(node: HTMLElement, quilt: Finished): Promise<v
   const base = canvas.height - footer - edge / 2
   fit(`${quilt.title}, for ${quilt.recipient}`, '700 SIZEpx "Grandstander Variable", sans-serif', 64)
   g.fillText(`${quilt.title}, for ${quilt.recipient}`, edge, base + 60)
-  const makers = `Drawn by ${quilt.squares.map(s => s.maker).filter(Boolean).join(', ')}`
+  const makers = `Drawn by ${makersOf(quilt)}`
   fit(makers, 'SIZEpx "Atkinson Hyperlegible", sans-serif', 38)
   g.fillText(makers, edge, base + 135)
   const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))

@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:backend": "vitest run --project backend",
-    "test:browser": "node tests/browser/run.mjs"
+    "test:browser": "node tests/browser/run.mjs",
+    "demo": "node demo/run.mjs"
   },
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "1.0.0",

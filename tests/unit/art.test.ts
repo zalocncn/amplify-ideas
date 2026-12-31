@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { blankArt, pathOf, readArt, simplify } from '../../src/lib/art'
+import { blankArt, inPieces, pathOf, readArt, simplify } from '../../src/lib/art'
 import { STAMPS, press } from '../../src/lib/stamps'
 
 describe('readArt', () => {
   const good = { v: 1, cloth: { c: 3, p: 1 }, marks: [{ c: 0, w: 10, f: 0, p: [0, 0, 1000, 1000] }] }
-  it('accepts a drawing and drops fields it does not know', () => {
-    expect(readArt({ ...good, extra: '<script>' })).toEqual(good)
-  })
+  it('accepts a drawing', () => expect(readArt(good)).toEqual(good))
   it.each([
     ['nothing', null],
     ['another version', { ...good, v: 2 }],
@@ -15,9 +13,21 @@ describe('readArt', () => {
     ['half a point', { ...good, marks: [{ c: 0, w: 10, f: 0, p: [0, 0, 5] }] }],
     ['text where a number goes', { ...good, marks: [{ c: 0, w: 10, f: 0, p: [0, 0, '5', 5] }] }],
     ['a fraction', { ...good, marks: [{ c: 0, w: 10, f: 0, p: [0, 0, 5.5, 5] }] }],
+    ['a field it does not know', { ...good, extra: '<script>' }],
+    ['a field it does not know on a mark', { ...good, marks: [{ ...good.marks[0], id: 1 }] }],
+    ['a line of more than 200 points', { ...good, marks: [{ c: 0, w: 1, f: 0, p: Array(402).fill(1) }] }],
     ['too many marks', { ...good, marks: Array(401).fill(good.marks[0]) }],
-    ['too many points', { ...good, marks: Array(13).fill({ c: 0, w: 1, f: 0, p: Array(2000).fill(1) }) }],
+    ['too many points', { ...good, marks: Array(61).fill({ c: 0, w: 1, f: 0, p: Array(400).fill(1) }) }],
   ])('refuses %s', (_, v) => expect(readArt(v)).toBeNull())
+})
+
+it('splits a long line into pieces that share their ends', () => {
+  const p = Array.from({ length: 900 }, (_, i) => i)
+  const pieces = inPieces(p)
+  expect(pieces.every(x => x.length >= 4 && x.length <= 400)).toBe(true)
+  for (let i = 1; i < pieces.length; i++) expect(pieces[i]!.slice(0, 2)).toEqual(pieces[i - 1]!.slice(-2))
+  expect([...pieces[0]!, ...pieces.slice(1).flatMap(x => x.slice(2))]).toEqual(p)
+  expect(inPieces([1, 2, 3, 4])).toEqual([[1, 2, 3, 4]])
 })
 
 describe('simplify', () => {

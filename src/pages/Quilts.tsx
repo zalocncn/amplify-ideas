@@ -6,6 +6,7 @@ import { Ask, Heading, Problem, Waiting } from '../ui/bits'
 import { Link, go } from '../ui/router'
 import { SizePicker } from '../ui/SizePicker'
 import { useUser } from '../ui/user'
+import { SignIn } from './SignIn'
 
 export function Quilts() {
   const [quilts, setQuilts] = useState<QuiltCard[] | null>(null)
@@ -67,7 +68,8 @@ export function NewQuilt({ user }: { user: User }) {
   )
 }
 
-export function Join({ code, user }: { code: string; user: User | null }) {
+export function Join({ code }: { code: string }) {
+  const { user, busy: asking, problem: unknown, retry } = useUser()
   const [invite, setInvite] = useState<Invite | null>(null)
   const [problem, setProblem] = useState('')
   const [name, setName] = useState(user?.name.slice(0, 40) ?? '')
@@ -79,7 +81,7 @@ export function Join({ code, user }: { code: string; user: User | null }) {
     ? <section className="page narrow"><Heading title="Invitation">This invitation did not open</Heading><Problem retry={load}>{problem}</Problem></section>
     : <Waiting what="Opening your invitation" />
   const total = invite.cols * invite.rows
-  return (
+  return (<>
     <section className="page narrow">
       <Heading title={`Invitation: ${invite.title}`}>{invite.organizer} saved you a square</Heading>
       <p className="lead">“{invite.title}”, a quilt of {total} squares for {invite.recipient}.</p>
@@ -96,10 +98,15 @@ export function Join({ code, user }: { code: string; user: User | null }) {
             <button className="main" disabled={busy}>Join the quilt</button>
           </form>
         )}
+        {unknown && <Problem retry={retry}>{unknown}</Problem>}
       </>}
     </section>
-  )
+    {invite.status === 'open' && !user && !asking && !unknown && <SignIn why="So your square is kept, and nobody else can open it." />}
+  </>)
 }
+
+/** Enough to find an account by, and nothing that says whose it is. */
+const reference = (u: User) => u.id.slice(0, 8)
 
 export function Account({ user }: { user: User }) {
   const { set } = useUser()
@@ -117,6 +124,8 @@ export function Account({ user }: { user: User }) {
       <button className="danger" onClick={() => setAsking(true)}>Erase my drawings and quilts</button>
       {said && <p role="status">{said}</p>}
       {problem && <Problem>{problem}</Problem>}
+      <h2>Remove the sign-in too</h2>
+      <p>Erase everything first. Then follow the steps on the <Link href="/privacy">privacy page</Link>, which asks for this account reference: <strong className="reference">{reference(user)}</strong></p>
       <Ask open={asking} title="Erase everything you made?" yes="Erase it all" danger onClose={() => setAsking(false)} onYes={async () => {
         try { await (await backend()).eraseMyWork(); setSaid('Done. Your quilts and drawings are gone.') } catch (e) { setProblem(say(e)) }
       }}><p>There is no way to bring it back.</p></Ask>

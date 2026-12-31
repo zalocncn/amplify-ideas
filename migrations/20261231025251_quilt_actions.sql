@@ -74,6 +74,9 @@ begin
   perform 1 from public.quilts where id = p_quilt and status = 'open' for share;
   if not found then raise exception 'already_unfolded'; end if;
   if exists (select 1 from public.squares where quilt_id = p_quilt and maker_id = me and state = 'claimed') then raise exception 'finish_first'; end if;
+  -- Without this, one person could take and return square after square and piece
+  -- a drawing together from its edges.
+  if exists (select 1 from private.returns where quilt_id = p_quilt and user_id = me and given_back >= 2) then raise exception 'gave_back_twice'; end if;
   update public.squares set state = 'claimed', maker_id = me, maker_name = my_name
     where quilt_id = p_quilt and idx = p_idx and state = 'free';
   if not found then raise exception 'square_taken'; end if;
@@ -108,6 +111,7 @@ begin
     (p_idx + 1,      'w', 'e', col < q.cols - 1)
   ) as v(for_idx, side, edge, exists_there)
   where v.exists_there;
+  update public.drawings set editable = false where quilt_id = p_quilt and idx = p_idx;
   update public.squares set state = 'done' where quilt_id = p_quilt and idx = p_idx;
 end $$;
 
@@ -123,22 +127,30 @@ begin
   if exists (select 1 from public.squares where quilt_id = p_quilt and maker_id = me and state = 'claimed') then raise exception 'finish_first'; end if;
   update public.squares set state = 'claimed' where quilt_id = p_quilt and idx = p_idx and maker_id = me and state = 'done';
   if not found then raise exception 'not_your_square'; end if;
+  update public.drawings set editable = true where quilt_id = p_quilt and idx = p_idx;
   delete from public.seams where quilt_id = p_quilt and from_idx = p_idx;
 end $$;
 
 -- Give a square back, or, as the organizer, free one that somebody left.
--- The drawing on it is deleted, unseen.
+-- The drawing on it is deleted, unseen. Giving back a square that showed an edge
+-- is counted against its maker; being freed by the organizer is not.
 create function public.release_square(p_quilt uuid, p_idx int)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   me text := private.me();
+  maker text;
 begin
   perform 1 from public.quilts where id = p_quilt and status = 'open' for share;
   if not found then raise exception 'already_unfolded'; end if;
+  select s.maker_id into maker from public.squares s where s.quilt_id = p_quilt and s.idx = p_idx for update;
   update public.squares s set state = 'free', maker_id = null, maker_name = null
     where s.quilt_id = p_quilt and s.idx = p_idx and s.state <> 'free'
       and (s.maker_id = me or exists (select 1 from public.quilts q where q.id = p_quilt and q.owner_id = me));
   if not found then raise exception 'not_your_square'; end if;
+  if maker = me and exists (select 1 from public.seams where quilt_id = p_quilt and for_idx = p_idx) then
+    insert into private.returns as r (quilt_id, user_id, given_back) values (p_quilt, me, 1)
+    on conflict (quilt_id, user_id) do update set given_back = r.given_back + 1;
+  end if;
   delete from public.drawings where quilt_id = p_quilt and idx = p_idx;
   delete from public.seams where quilt_id = p_quilt and from_idx = p_idx;
 end $$;
@@ -194,6 +206,11 @@ declare
   me text := private.me();
 begin
   delete from public.quilts where owner_id = me;
+  insert into private.returns as r (quilt_id, user_id, given_back)
+  select s.quilt_id, me, count(*) from public.squares s
+    where s.maker_id = me and exists (select 1 from public.seams x where x.quilt_id = s.quilt_id and x.for_idx = s.idx)
+    group by s.quilt_id
+  on conflict (quilt_id, user_id) do update set given_back = r.given_back + excluded.given_back;
   delete from public.seams x using public.squares s
     where s.quilt_id = x.quilt_id and s.idx = x.from_idx and s.maker_id = me;
   delete from public.drawings where maker_id = me;

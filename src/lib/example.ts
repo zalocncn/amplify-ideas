@@ -1,28 +1,8 @@
 import type { Finished } from '../data/types'
-import { clamp, simplify, type Art, type Mark } from './art'
-import { press } from './stamps'
+import type { Art, Mark } from './art'
+import { cutUp, l, s, shape, through, type Line } from './picture'
 
-/**
- * The example quilt. The picture is laid out across all nine squares, then cut
- * up, and each square is nudged a little, the way hands that cannot see each
- * other would miss by a finger's width.
- */
-type Line = { c: number; w: number; f?: 0 | 1; at: (t: number) => [number, number]; n?: number }
-
-const COLS = 3, ROWS = 3
-const NUDGE = [[0, 0], [6, -9], [-8, 5], [10, 8], [0, 0], [-6, 11], [7, -6], [-9, 4], [5, 9]] as const
-
-const through = (...pts: [number, number][]) => (t: number): [number, number] => {
-  // Catmull-Rom through the points, so a few numbers make a smooth line.
-  const k = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1)))
-  const u = t * (pts.length - 1) - k
-  const g = (i: number) => pts[clamp(i, 0, pts.length - 1)]!
-  const [p0, p1, p2, p3] = [g(k - 1), g(k), g(k + 1), g(k + 2)]
-  const f = (a: number, b: number, c: number, d: number) =>
-    0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u)
-  return [f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]
-}
-
+/** The example quilt: one picture laid out across nine squares, then cut up. */
 const lines: Line[] = [
   // Hills, back to front.
   { c: 6, w: 40, at: through([0, 1330], [420, 1180], [900, 1290], [1500, 1120], [2100, 1260], [2600, 1130], [3000, 1240]) },
@@ -47,10 +27,6 @@ const cloths: Art['cloth'][] = [
   { c: 2, p: 0 }, { c: 6, p: 3 }, { c: 3, p: 1 },
   { c: 8, p: 4 }, { c: 5, p: 0 }, { c: 0, p: 2 },
 ]
-
-const s = (stamp: number, x: number, y: number, size: number, turn: number, c: number) => press(stamp, x, y, size, turn, c)
-const l = (c: number, w: number, ...p: number[]): Mark => ({ c, w, f: 0, p })
-const shape = (c: number, ...p: number[]): Mark => ({ c, w: 6, f: 1, p })
 
 /** What each person added on their own square. */
 const own: Mark[][] = [
@@ -83,45 +59,14 @@ const own: Mark[][] = [
 
 const MAKERS = ['Nora', 'Theo', 'Imani', 'Grandpa Lou', 'Priya', 'Sam', 'Aunt Bea', 'Mateo', 'Kit']
 
-/** Cuts a line that runs over the whole quilt into its squares. */
-function slice(line: Line): { idx: number; mark: Mark }[] {
-  const n = line.n ?? 220
-  const out: { idx: number; mark: Mark }[] = []
-  let idx = -1
-  let run: number[] = []
-  let prev: [number, number] | null = null
-  const local = (i: number, x: number, y: number) => {
-    const [nx, ny] = NUDGE[i]!
-    return [clamp(Math.round(x - (i % COLS) * 1000 + (y % 1000 > 60 ? nx : 0))), clamp(Math.round(y - Math.floor(i / COLS) * 1000 + ny))]
-  }
-  const end = () => { if (run.length >= 4) out.push({ idx, mark: { c: line.c, w: line.w, f: line.f ?? 0, p: simplify(run, 3) } }); run = [] }
-  for (let i = 0; i <= n; i++) {
-    const [x, y] = line.at(i / n)
-    const cell = clamp(Math.floor(y / 1000), 0, ROWS - 1) * COLS + clamp(Math.floor(x / 1000), 0, COLS - 1)
-    if (cell !== idx) {
-      if (run.length) { run.push(...local(idx, x, y)); end() }
-      idx = cell
-      if (prev) run.push(...local(cell, ...prev))
-    }
-    run.push(...local(cell, x, y))
-    prev = [x, y]
-  }
-  end()
-  return out
-}
-
 let made: Finished | undefined
 
 export function exampleQuilt(): Finished {
-  if (made) return made
-  const cut = lines.flatMap(slice)
-  made = {
+  const arts = cutUp(lines, cloths, own)
+  return made ??= {
     title: 'The house by the sea', recipient: 'June',
     message: 'For your last day before the move. Nine of us drew this and none of us saw it until now. Put it up somewhere with a view.',
-    cols: COLS, rows: ROWS,
-    squares: MAKERS.map((maker, idx) => ({
-      idx, maker, art: { v: 1, cloth: cloths[idx]!, marks: [...cut.filter(c => c.idx === idx).map(c => c.mark), ...own[idx]!] },
-    })),
+    cols: 3, rows: 3,
+    squares: MAKERS.map((maker, idx) => ({ idx, maker, art: arts[idx]! })),
   }
-  return made
 }

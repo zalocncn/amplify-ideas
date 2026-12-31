@@ -1,10 +1,10 @@
 import { createClient } from '@aws-amplifygen3/backend-client-js'
-import { readArt, readCloth, readMarks, type Art } from '../lib/art'
+import { STRIP, readArt, readCloth, readMarks, type Art } from '../lib/art'
 import type { Seam, Side } from '../lib/seams'
 import { Refused, type Backend, type Finished, type FinishedSquare, type Invite, type Problem, type User } from './types'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
-  'sign_in_first', 'too_many_quilts', 'no_such_invite', 'already_unfolded', 'quilt_full', 'not_a_member', 'finish_first',
+  'sign_in_first', 'too_many_quilts', 'no_such_invite', 'already_unfolded', 'quilt_full', 'not_a_member', 'finish_first', 'gave_back_twice',
   'square_taken', 'not_your_square', 'empty_square', 'not_yours_to_unfold', 'nothing_to_unfold', 'not_finished', 'not_yours_to_change',
 ])
 
@@ -144,16 +144,25 @@ export function amplifyBackend(url: string, key: string, options?: Parameters<ty
       const rows = unwrap(await client.from('seams').select('side, cloth, marks').eq('quilt_id', id).eq('for_idx', idx)) as
         { side: Side; cloth: unknown; marks: unknown }[]
       return rows.flatMap((r): Seam[] => {
-        const cloth = readCloth(r.cloth), marks = readMarks(r.marks)
+        const cloth = readCloth(r.cloth), marks = readMarks(r.marks, STRIP)
         return cloth && marks ? [{ side: r.side, cloth, marks }] : []
       })
     },
-    async drawings(id) {
-      const rows = unwrap(await client.from('drawings').select('idx, art').eq('quilt_id', id)) as { idx: number; art: unknown }[]
-      return rows.flatMap(r => {
-        const art = readArt(r.art)
-        return art ? [{ idx: r.idx, art }] : []
-      })
+    async drawings(id) { return (await this.peek(id)).rows },
+    async peek(id) {
+      const ask = client.from('drawings').select('idx, art').eq('quilt_id', id)
+      // Taken from the request itself, so the screen cannot show a different question from the one that was asked.
+      const { method, url: sent } = ask as unknown as { method: string; url: URL }
+      const answer = await ask
+      const rows = unwrap(answer) as { idx: number; art: unknown }[]
+      return {
+        request: `${method} ${sent.pathname}${decodeURIComponent(sent.search)}`,
+        status: answer.status,
+        rows: rows.flatMap(r => {
+          const art = readArt(r.art)
+          return art ? [{ idx: r.idx, art }] : []
+        }),
+      }
     },
     async unfold(id, withGaps) { await call('unfold_quilt', { p_quilt: id, p_with_gaps: withGaps }) },
     async hide(id, idx, hidden) { await call('hide_square', { p_quilt: id, p_idx: idx, p_hidden: hidden }) },
