@@ -298,6 +298,11 @@ try {
     await shot(page, '1280-empty')
     await signOut()
 
+    if (!/^https?:\/\/localhost[:/]/.test(url)) {
+      console.log('     (password email not checked: there is no mail catcher for this address)')
+      await page.context().close()
+      return
+    }
     await page.goto(`${url}/sign-in`)
     await button(page, 'I forgot my password').click()
     await page.getByLabel('Email').fill(email)
