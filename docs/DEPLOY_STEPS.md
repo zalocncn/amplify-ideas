@@ -32,7 +32,7 @@ aws amplifygen3 app get --app slipstitch-quilt
 
 Later changes: commit, then repeat 2 to 6. To deploy on every push instead: `aws amplifygen3 app edit --git . --git-branch main`.
 
-Never edit a migration that has been deployed. Add a new one with `aws amplifygen3 local migration new <name>`.
+Never edit a migration that has been deployed. Add a new one with `aws amplifygen3 local migration create <name>`.
 
 ## C. What it uses, and what would cost money
 

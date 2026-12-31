@@ -27,7 +27,7 @@ export function Home() {
         <figure className="hero-quilt">
           <UnfoldingQuilt quilt={quilt} open={open} />
           <figcaption>
-            <span>An example: nine squares, nine people.</span>
+            <span>An example with nine squares</span>
             <button className="quiet" onClick={() => setOpen(!open)}>{open ? 'Fold it up' : 'Unfold it'}</button>
           </figcaption>
         </figure>
@@ -63,7 +63,7 @@ export function Home() {
         <h2>Somebody is leaving, turning seventy, or home sick</h2>
         <div className="row">
           <Link className="button main" href={online ? '/new' : '/device'}>Start a quilt</Link>
-          <Link className="button second" href="/example">See the example as June got it</Link>
+          <Link className="button second" href="/example">Open the example</Link>
         </div>
       </section>
     </>
